@@ -86,6 +86,13 @@ function validate(settings) {
     return { validated };
 }
 
+function applyValidated(validated) {
+    const statement = db.db.prepare('INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?)');
+    for (const [key, value] of Object.entries(validated || {})) {
+        statement.run(key, value);
+    }
+}
+
 function update(settings) {
     const { error, validated } = validate(settings || {});
     if (error) {
@@ -93,10 +100,7 @@ function update(settings) {
     }
 
     db.transaction(() => {
-        const statement = db.db.prepare('INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?)');
-        for (const [key, value] of Object.entries(validated)) {
-            statement.run(key, value);
-        }
+        applyValidated(validated);
     });
 
     return { settings: getAll() };
@@ -107,5 +111,7 @@ module.exports = {
     getAll,
     getTaxRate,
     getReceiptIdentity,
+    validate,
+    applyValidated,
     update
 };

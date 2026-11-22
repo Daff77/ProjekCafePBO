@@ -44,10 +44,38 @@ app.use((req, res, next) => {
     res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
     res.setHeader(
         'Content-Security-Policy',
-        "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https://images.unsplash.com; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+        "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
     );
     next();
 });
+
+// Same-origin CSRF defense for unsafe API mutations when browser Origin/Referer is present
+function verifySameOrigin(req, res, next) {
+    if (!['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) {
+        return next();
+    }
+    const host = req.headers && req.headers.host ? String(req.headers.host).trim().toLowerCase() : '';
+    if (!host) return next();
+
+    const sourceHeader = req.headers.origin || req.headers.referer;
+    if (!sourceHeader) return next();
+
+    try {
+        const parsed = new URL(String(sourceHeader));
+        if (parsed.host.toLowerCase() !== host) {
+            return res.status(403).json({
+                success: false,
+                message: 'Permintaan lintas-origin (CSRF) ditolak'
+            });
+        }
+        return next();
+    } catch (err) {
+        return res.status(403).json({
+            success: false,
+            message: 'Header Origin/Referer tidak valid'
+        });
+    }
+}
 
 // Body Parsers
 app.use(express.json({ limit: '200kb' }));
@@ -90,15 +118,23 @@ app.get('/api/health', (req, res) => {
         res.status(503).json({ success: false, status: 'database_unavailable' });
     }
 });
-app.use('/api', apiRoutes);
+app.use('/api', verifySameOrigin, apiRoutes);
 
-// 5. Fallback middleware
+// 5. Fallback middleware (strict 404 for missing static assets & unknown routes)
 app.use((req, res) => {
-    if (!req.path.startsWith('/api')) {
-        res.sendFile(path.join(__dirname, '../public/login.html'));
-    } else {
-        res.status(404).json({ success: false, message: 'Endpoint tidak ditemukan' });
+    if (req.path.startsWith('/api')) {
+        return res.status(404).json({ success: false, message: 'Endpoint tidak ditemukan' });
     }
+
+    const isStaticAssetRequest =
+        /^\/(css|js|assets)\//i.test(req.path) ||
+        /\.(css|js|mjs|cjs|png|jpg|jpeg|gif|webp|svg|ico|woff|woff2|ttf|map|json|txt|xml)$/i.test(req.path);
+
+    if (isStaticAssetRequest) {
+        return res.status(404).type('text/plain').send('Asset tidak ditemukan');
+    }
+
+    return res.status(404).sendFile(path.join(__dirname, '../public/login.html'));
 });
 
 // 6. Global error handler

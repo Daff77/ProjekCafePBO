@@ -24,6 +24,29 @@ function parseStock(value) {
     return Number.isInteger(stock) && stock >= 0 ? stock : null;
 }
 
+function validateImageUrl(rawUrl, fallback = 'assets/logo.png') {
+    if (rawUrl === undefined || rawUrl === null || String(rawUrl).trim() === '') {
+        return { valid: true, value: fallback };
+    }
+    const trimmed = String(rawUrl).trim();
+    if (trimmed.length > 500) {
+        return { valid: false, message: 'URL gambar terlalu panjang (maksimal 500 karakter)' };
+    }
+    if (/^\/?assets\/[a-zA-Z0-9_./-]+$/.test(trimmed)) {
+        return { valid: true, value: trimmed };
+    }
+    if (/^https:\/\/[^\s"'<>]+$/i.test(trimmed)) {
+        return { valid: true, value: trimmed };
+    }
+    if (/^data:image\/(png|jpeg|jpg|webp|gif);base64,[a-zA-Z0-9+/=]+$/i.test(trimmed)) {
+        return { valid: true, value: trimmed };
+    }
+    return {
+        valid: false,
+        message: 'URL gambar tidak valid. Gunakan URL https:// atau path aset lokal (assets/...)'
+    };
+}
+
 function nextMenuId() {
     const allMenus = db.query('SELECT id_menu FROM menu');
     let maxId = 0;
@@ -63,8 +86,10 @@ exports.getAll = (req, res) => {
 
         sql += ' ORDER BY kategori ASC, nama_menu ASC';
         const businessToday = dateService.today();
-        const menuList = db.query(sql, params).map(item => {
-            const branchStock = db.syncBranchStockRow(activeBranchId, item.id_menu);
+        const rawMenus = db.query(sql, params);
+        const branchStockMap = db.syncBranchStockBatch(activeBranchId, rawMenus);
+        const menuList = rawMenus.map(item => {
+            const branchStock = branchStockMap.get(item.id_menu);
             const expInfo = dateService.evaluateExpiry(
                 branchStock ? branchStock.tanggal_kadaluarsa : null,
                 businessToday
@@ -155,6 +180,11 @@ exports.create = (req, res) => {
             return res.status(400).json({ success: false, message: expValidation.message });
         }
 
+        const imgValidation = validateImageUrl(gambar, 'assets/logo.png');
+        if (!imgValidation.valid) {
+            return res.status(400).json({ success: false, message: imgValidation.message });
+        }
+
         const branchId = id_cabang || (req.user && req.user.id_cabang) || 'CBG001';
         if (!db.get('SELECT id_cabang FROM cabang WHERE id_cabang = ?', [branchId])) {
             return res.status(400).json({ success: false, message: 'Cabang tidak ditemukan' });
@@ -182,7 +212,6 @@ exports.create = (req, res) => {
 
         const primaryBranchStock = allocationMap.has(branchId) ? allocationMap.get(branchId) : 0;
         const newId = nextMenuId();
-        const defaultIcon = 'assets/logo.png';
         const activeUserId = (req.user && req.user.id_pengguna) || 'USR001';
         const expDate = expValidation.value;
 
@@ -193,13 +222,13 @@ exports.create = (req, res) => {
                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
                 [
                     newId,
-                    name,
+                    name.slice(0, 120),
                     price,
                     primaryBranchStock,
                     minStock,
                     category,
-                    typeof deskripsi === 'string' ? deskripsi.trim() : '',
-                    gambar || defaultIcon,
+                    typeof deskripsi === 'string' ? deskripsi.trim().slice(0, 250) : '',
+                    imgValidation.value,
                     branchId
                 ]
             );
@@ -287,12 +316,19 @@ exports.update = (req, res) => {
         const newMinStok = min_stok !== undefined ? parseStock(min_stok) : existingMinStok;
         const newKategori = kategori !== undefined ? kategori : existing.kategori;
         const newDeskripsi = deskripsi !== undefined ? String(deskripsi) : existing.deskripsi;
-        const newGambar = gambar !== undefined ? gambar : existing.gambar;
+        let newGambar = existing.gambar;
+        if (gambar !== undefined) {
+            const imgCheck = validateImageUrl(gambar, existing.gambar || 'assets/logo.png');
+            if (!imgCheck.valid) {
+                return res.status(400).json({ success: false, message: imgCheck.message });
+            }
+            newGambar = imgCheck.value;
+        }
         const newAvail = is_available !== undefined
             ? (is_available === true || is_available === 1 || is_available === '1' ? 1 : 0)
             : existing.is_available;
 
-        if (!newNama || newHarga === null || newStok === null || newMinStok === null) {
+        if (!newNama || newNama.length > 120 || newHarga === null || newStok === null || newMinStok === null) {
             return res.status(400).json({ success: false, message: 'Nama menu, harga, dan stok harus valid' });
         }
 

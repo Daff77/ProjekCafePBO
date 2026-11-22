@@ -10,7 +10,7 @@
   }
 
   const $ = id => document.getElementById(id);
-  const f = $('f'), u = $('u'), p = $('p'), err = $('err'), succ = $('succ'), b = $('b'), t = $('t');
+  const f = $('f'), u = $('u'), p = $('p'), r = $('r'), err = $('err'), succ = $('succ'), b = $('b'), t = $('t');
   const loginWrap = $('login-wrap');
   const sessionBanner = $('session-banner');
   const bootstrapBanner = $('bootstrap-banner');
@@ -23,8 +23,29 @@
   const lupaBtn = $('lupa-btn');
   const helpModal = $('help-modal');
   const closeHelpBtn = $('close-help-btn');
+  const themeBtn = $('login-theme-btn');
 
   let lastTrigger = null;
+
+  function resolveInitialTheme() {
+    const saved = localStorage.getItem('nomcherry_theme');
+    if (saved === 'dark' || saved === 'light') return saved;
+    return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  }
+
+  function applyLoginTheme(theme) {
+    const next = theme === 'dark' ? 'dark' : 'light';
+    document.documentElement.setAttribute('data-theme', next);
+    localStorage.setItem('nomcherry_theme', next);
+  }
+
+  applyLoginTheme(resolveInitialTheme());
+  if (themeBtn) {
+    themeBtn.addEventListener('click', () => {
+      const current = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
+      applyLoginTheme(current === 'dark' ? 'light' : 'dark');
+    });
+  }
 
   function tick() {
     const n = new Date(), h = n.getHours();
@@ -42,7 +63,7 @@
     t.setAttribute('aria-label', show ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi');
   });
 
-  async function loadPublicConfig() {
+  async function loadPublicConfigAndSession() {
     try {
       const res = await fetch('/api/auth/config');
       if (!res.ok) return;
@@ -55,28 +76,17 @@
       if (payload.data.bootstrap_required) {
         bootstrapBanner.classList.add('show');
       }
-    } catch (e) {
-      // Non-fatal: keep demo credentials hidden on failure
-    }
-  }
-
-  async function checkExistingSession() {
-    try {
-      const res = await fetch('/api/auth/session');
-      if (!res.ok) {
-        localStorage.removeItem('nomcherry_session');
-        return;
-      }
-      const payload = await res.json();
-      const user = payload.data;
-      if (user && user.nama_pengguna) {
+      const user = payload.data.session_user;
+      if (payload.data.authenticated && user && user.nama_pengguna) {
         localStorage.setItem('nomcherry_session', JSON.stringify(user));
         activeUserName.textContent = user.nama_pengguna;
         activeUserRole.textContent = (user.peran || 'kasir').toUpperCase();
         sessionBanner.classList.add('show');
+      } else {
+        localStorage.removeItem('nomcherry_session');
       }
     } catch (e) {
-      localStorage.removeItem('nomcherry_session');
+      // Non-fatal: keep demo credentials hidden on failure
     }
   }
 
@@ -87,8 +97,7 @@
     err.classList.add('show');
   }
 
-  loadPublicConfig();
-  checkExistingSession();
+  loadPublicConfigAndSession();
 
   btnResume.addEventListener('click', () => {
     window.location.href = 'index.html';
@@ -111,7 +120,7 @@
     err.classList.add('show');
     succ.classList.remove('show');
     b.disabled = false;
-    b.innerHTML = '<span>Masuk ke Sistem</span><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12"></line><polyline points="12 5 19 12 12 19"></polyline></svg>';
+    b.innerHTML = '<span>Masuk ke Sistem</span>';
   }
 
   f.addEventListener('submit', async (e) => {
@@ -140,7 +149,8 @@
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           username: username,
-          kata_sandi: password
+          kata_sandi: password,
+          remember_me: r ? Boolean(r.checked) : true
         })
       });
 

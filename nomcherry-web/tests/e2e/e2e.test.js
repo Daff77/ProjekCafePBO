@@ -319,14 +319,14 @@ async function goTo(targetPage, view) {
     assert(syncChipB.includes('Terhubung'), 'Sync status indicator should display honest connected status');
     await contextB.close();
 
-    // 11. Programmatic Zero Horizontal Overflow Check at 320, 390, 768, 1024, 1440 px Across All Views (Finding #7)
-    const widths = [320, 390, 768, 1024, 1440];
+    // 11. Programmatic Zero Horizontal Overflow Check at all 8 Required Widths (320, 375, 390, 768, 1024, 1280, 1440, 1920 px)
+    const widths = [320, 375, 390, 768, 1024, 1280, 1440, 1920];
     const allViews = ['overview', 'pos', 'orders', 'catalog', 'inventory', 'reports', 'members', 'settings'];
     for (const viewName of allViews) {
         await goTo(page, viewName);
         for (const w of widths) {
             await page.setViewportSize({ width: w, height: 844 });
-            await page.waitForTimeout(80);
+            await page.waitForTimeout(50);
             const check = await page.evaluate(() => {
                 const htmlOx = getComputedStyle(document.documentElement).overflowX;
                 const bodyOx = getComputedStyle(document.body).overflowX;
@@ -345,6 +345,39 @@ async function goTo(targetPage, view) {
             assert.notStrictEqual(check.bodyOx, 'hidden', 'Must not mask overflow with body overflow-x: hidden');
         }
     }
+
+    // 11b. Stock Opname Modal Zero-Overlap Check at 320px & User Popover Proximity Check at 1440px
+    await page.setViewportSize({ width: 320, height: 680 });
+    await goTo(page, 'inventory');
+    await page.click('#stock-opname-btn');
+    await page.waitForSelector('#stock-opname-modal.is-open', { timeout: 5000 });
+    const opnameOverlaps = await page.evaluate(() => {
+        const row = document.querySelector('#opname-items-container .opname-row');
+        if (!row) return -1;
+        const rects = Array.from(row.children).map(c => c.getBoundingClientRect());
+        let count = 0;
+        for (let i = 0; i < rects.length; i++) {
+            for (let j = i + 1; j < rects.length; j++) {
+                const ix = Math.max(0, Math.min(rects[i].right, rects[j].right) - Math.max(rects[i].left, rects[j].left));
+                const iy = Math.max(0, Math.min(rects[i].bottom, rects[j].bottom) - Math.max(rects[i].top, rects[j].top));
+                if (ix > 1 && iy > 1) count++;
+            }
+        }
+        return count;
+    });
+    assert.strictEqual(opnameOverlaps, 0, 'Stock Opname rows at 320px must have zero overlapping controls');
+    await page.keyboard.press('Escape');
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.click('#sidebar-user-btn');
+    await page.waitForSelector('#user-popover.is-open', { timeout: 5000 });
+    const popProximity = await page.evaluate(() => {
+        const btn = document.getElementById('sidebar-user-btn').getBoundingClientRect();
+        const pop = document.getElementById('user-popover').getBoundingClientRect();
+        return { dx: Math.abs(pop.left - btn.left), dy: Math.abs(pop.bottom - btn.top) };
+    });
+    assert(popProximity.dx < 40 && popProximity.dy < 40, '#user-popover must anchor directly adjacent to #sidebar-user-btn');
+    await page.keyboard.press('Escape');
 
     // 12. Mobile POS (390×844) Persistent Cart Bar & Bottom Sheet Checkout Flow (Finding #10)
     await page.setViewportSize({ width: 390, height: 844 });
@@ -400,7 +433,81 @@ async function goTo(targetPage, view) {
     await page.goto(`${baseUrl}/app`, { waitUntil: 'domcontentloaded' });
     assert(page.url().includes('/login'), 'popover logout must revoke server session and redirect /app to /login');
 
-    console.log('E2E tests passed (14 comprehensive end-to-end scenarios across desktop & mobile).');
+    // 15. Admin User Management + Forced Password Rotation UI Journey + Zero-401 Login Console Check
+    const loginConsoleErrors = [];
+    const onConsole = msg => {
+        if (msg.type() === 'error') loginConsoleErrors.push(msg.text());
+    };
+    page.on('console', onConsole);
+    await page.goto(`${baseUrl}/login`, { waitUntil: 'networkidle' });
+    assert.strictEqual(loginConsoleErrors.length, 0, `Unauthenticated /login must emit 0 console errors, got: ${loginConsoleErrors.join('; ')}`);
+    page.off('console', onConsole);
+
+    await login(page, 'admin', 'admin123');
+    await goTo(page, 'settings');
+    assert(await page.isVisible('#admin-users-card'), 'Admin must see Manajemen Akun Pengguna card in Settings');
+
+    // Create new staff user via UI
+    await page.click('#open-create-user-btn');
+    await page.waitForSelector('#user-create-modal.is-open', { timeout: 5000 });
+    await page.fill('#new-user-fullname', 'Rina Kasir Uji');
+    await page.fill('#new-user-username', 'rina_e2e');
+    await page.selectOption('#new-user-role', 'kasir');
+    await page.selectOption('#new-user-branch', 'CBG001');
+    await page.fill('#new-user-password', 'RinaAwal#2026');
+    await page.click('#submit-user-create-btn');
+    await page.waitForTimeout(400);
+    assert((await page.locator('#admin-users-list').innerText()).includes('@rina_e2e'), 'Created user @rina_e2e should appear in user list');
+
+    // Reset @rina_e2e password via UI (sets must_change_password = 1)
+    await page.locator('#admin-users-list [data-reset-username="rina_e2e"]').click();
+    await page.waitForSelector('#user-reset-pwd-modal.is-open', { timeout: 5000 });
+    await page.fill('#reset-new-password', 'RinaReset#999');
+    await page.click('#submit-user-reset-btn');
+    await page.waitForTimeout(400);
+    assert((await page.locator('#admin-users-list').innerText()).includes('Reset Aktif'), 'Reset user should display Reset Aktif status');
+
+    // Logout admin and login as @rina_e2e -> must route to Settings with forced password banner!
+    await page.click('#settings-logout-btn');
+    await page.waitForURL('**/login.html', { timeout: 10000 });
+    await page.fill('#u', 'rina_e2e');
+    await page.fill('#p', 'RinaReset#999');
+    await page.uncheck('#r'); // Test session-only cookie option too
+    await page.click('#b');
+    await page.waitForURL('**/index.html', { timeout: 10000 });
+    await page.waitForSelector('#view-settings.is-active', { timeout: 5000 });
+    assert(await page.isVisible('#must-change-pwd-banner'), 'User with temporary password must see forced-rotation warning banner');
+
+    // Attempt switching to POS before rotating password -> must stay locked on Settings
+    await page.click('.snav__item[data-view="pos"]');
+    await page.waitForTimeout(150);
+    assert(await page.locator('#view-settings.is-active').isVisible(), 'Navigation must stay locked on Settings until password rotation completes');
+
+    // Rotate password via #password-change-form
+    await page.fill('#pwd-current', 'RinaReset#999');
+    await page.fill('#pwd-new', 'RinaPermanen#2026');
+    await page.fill('#pwd-confirm', 'RinaPermanen#2026');
+    await page.click('#submit-pwd-btn');
+    await page.waitForTimeout(400);
+    assert.strictEqual(await page.isVisible('#must-change-pwd-banner'), false, 'Forced-rotation banner must hide after changing password');
+
+    // Now switching to POS works!
+    await goTo(page, 'pos');
+    assert(await page.locator('#view-pos.is-active').isVisible(), 'POS navigation unlocks after password rotation');
+
+    // Logout @rina_e2e, log back in as Admin, and delete @rina_e2e cleanly
+    await goTo(page, 'settings');
+    await page.click('#settings-logout-btn');
+    await page.waitForURL('**/login.html', { timeout: 10000 });
+    await login(page, 'admin', 'admin123');
+    await goTo(page, 'settings');
+    await page.locator('#admin-users-list [data-delete-username="rina_e2e"]').click();
+    await page.waitForSelector('#confirm-modal.is-open', { timeout: 5000 });
+    await page.click('#confirm-accept-btn');
+    await page.waitForTimeout(400);
+    assert(!(await page.locator('#admin-users-list').innerText()).includes('@rina_e2e'), 'Deleted user @rina_e2e must be removed from list');
+
+    console.log('E2E tests passed (17 comprehensive end-to-end scenarios across 320px–1920px).');
 })().catch(err => {
     console.error('E2E test failed:', err.message);
     process.exitCode = 1;

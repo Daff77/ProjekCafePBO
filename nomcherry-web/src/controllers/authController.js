@@ -18,11 +18,26 @@ function serverError(res, err, context) {
 exports.getPublicConfig = (req, res) => {
     try {
         const userCount = db.get('SELECT COUNT(*) AS count FROM pengguna').count;
+        const activeUser = authService.getSessionUser(req);
         return res.json({
             success: true,
             data: {
                 demo_mode: db.isDemoMode(),
-                bootstrap_required: userCount === 0
+                bootstrap_required: userCount === 0,
+                authenticated: Boolean(activeUser),
+                session_user: activeUser
+                    ? {
+                        id_pengguna: activeUser.id_pengguna,
+                        nama_pengguna: activeUser.nama_pengguna,
+                        username: activeUser.username,
+                        peran: activeUser.peran,
+                        id_cabang: activeUser.id_cabang,
+                        must_change_password: Boolean(activeUser.must_change_password),
+                        nama_cabang: activeUser.nama_cabang,
+                        alamat_cabang: activeUser.alamat_cabang,
+                        no_telp_cabang: activeUser.no_telp_cabang
+                    }
+                    : null
             }
         });
     } catch (err) {
@@ -32,7 +47,7 @@ exports.getPublicConfig = (req, res) => {
 
 exports.login = (req, res) => {
     try {
-        const { username, kata_sandi, id_cabang } = req.body || {};
+        const { username, kata_sandi, id_cabang, remember_me } = req.body || {};
 
         if (!username || !kata_sandi || String(username).trim() === '' || String(kata_sandi).trim() === '') {
             return res.status(400).json({
@@ -41,7 +56,15 @@ exports.login = (req, res) => {
             });
         }
 
-        const user = db.get('SELECT * FROM pengguna WHERE username = ?', [String(username).trim()]);
+        const cleanUsername = String(username).trim();
+        if (cleanUsername.length > 64 || String(kata_sandi).length > 256) {
+            return res.status(400).json({
+                success: false,
+                message: 'Panjang kredensial melebihi batas wajar'
+            });
+        }
+
+        const user = db.get('SELECT * FROM pengguna WHERE username = ?', [cleanUsername]);
         if (!user) {
             return res.status(401).json({
                 success: false,
@@ -79,7 +102,10 @@ exports.login = (req, res) => {
             return res.status(400).json({ success: false, message: 'Cabang tidak ditemukan' });
         }
 
-        authService.setSessionCookie(res, authService.createSessionToken(user, req));
+        const persistent = remember_me === undefined
+            ? true
+            : Boolean(remember_me === true || remember_me === 'true' || remember_me === 1 || remember_me === '1');
+        authService.setSessionCookie(res, authService.createSessionToken(user, req), { persistent });
 
         return res.json({
             success: true,
@@ -238,7 +264,21 @@ exports.createUser = (req, res) => {
             return res.status(400).json({ success: false, message: 'Data user tidak lengkap' });
         }
 
-        if (String(kata_sandi).length < MIN_PASSWORD_LENGTH) {
+        const cleanName = String(nama_pengguna).trim();
+        const cleanUsername = String(username).trim();
+
+        if (!cleanName || cleanName.length > 100) {
+            return res.status(400).json({ success: false, message: 'Nama pengguna wajib diisi (maksimal 100 karakter)' });
+        }
+
+        if (!/^[a-zA-Z0-9_.-]{3,40}$/.test(cleanUsername)) {
+            return res.status(400).json({
+                success: false,
+                message: 'Username harus 3–40 karakter (huruf, angka, titik, garis bawah, atau strip tanpa spasi)'
+            });
+        }
+
+        if (String(kata_sandi).length < MIN_PASSWORD_LENGTH || String(kata_sandi).length > 256) {
             return res.status(400).json({
                 success: false,
                 message: `Kata sandi minimal ${MIN_PASSWORD_LENGTH} karakter`
@@ -255,7 +295,7 @@ exports.createUser = (req, res) => {
             return res.status(400).json({ success: false, message: 'Cabang tidak ditemukan' });
         }
 
-        const existing = db.get('SELECT id_pengguna FROM pengguna WHERE username = ?', [String(username).trim()]);
+        const existing = db.get('SELECT id_pengguna FROM pengguna WHERE LOWER(username) = LOWER(?)', [cleanUsername]);
         if (existing) {
             return res.status(400).json({ success: false, message: 'Username sudah digunakan' });
         }
@@ -272,8 +312,8 @@ exports.createUser = (req, res) => {
             'INSERT INTO pengguna (id_pengguna, nama_pengguna, username, kata_sandi, peran, id_cabang, must_change_password) VALUES (?, ?, ?, ?, ?, ?, 0)',
             [
                 newId,
-                String(nama_pengguna).trim(),
-                String(username).trim(),
+                cleanName,
+                cleanUsername,
                 passwordService.hashPassword(kata_sandi),
                 peran,
                 branchId
@@ -283,7 +323,7 @@ exports.createUser = (req, res) => {
         return res.json({
             success: true,
             message: 'User berhasil disimpan',
-            data: { id_pengguna: newId, nama_pengguna: String(nama_pengguna).trim(), username: String(username).trim(), peran, id_cabang: branchId }
+            data: { id_pengguna: newId, nama_pengguna: cleanName, username: cleanUsername, peran, id_cabang: branchId }
         });
     } catch (err) {
         return serverError(res, err, 'createUser');
@@ -302,9 +342,19 @@ exports.deleteUser = (req, res) => {
             return res.status(400).json({ success: false, message: 'Tidak dapat menghapus akun sendiri' });
         }
 
-        const existing = db.get('SELECT id_pengguna FROM pengguna WHERE id_pengguna = ?', [id]);
+        const existing = db.get('SELECT id_pengguna, peran FROM pengguna WHERE id_pengguna = ?', [id]);
         if (!existing) {
             return res.status(404).json({ success: false, message: 'User tidak ditemukan' });
+        }
+
+        if (existing.peran === 'admin') {
+            const adminCount = db.get("SELECT COUNT(*) AS count FROM pengguna WHERE peran = 'admin'").count;
+            if (adminCount <= 1) {
+                return res.status(400).json({
+                    success: false,
+                    message: 'Tidak dapat menghapus satu-satunya akun Administrator aktif'
+                });
+            }
         }
 
         try {

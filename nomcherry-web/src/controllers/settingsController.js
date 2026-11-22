@@ -44,6 +44,8 @@ exports.updateSettings = (req, res) => {
         const { id_cabang, branch_name, branch_address, branch_phone, ...globalPayload } = body;
 
         const hasBranchFields = branch_name !== undefined || branch_address !== undefined || branch_phone !== undefined;
+        let branchMutation = null;
+
         if (hasBranchFields) {
             if (!req.user || req.user.peran !== 'admin') {
                 return res.status(403).json({
@@ -62,16 +64,26 @@ exports.updateSettings = (req, res) => {
             if (!nextName || !nextAddr || !nextPhone) {
                 return res.status(400).json({ success: false, message: 'Nama, alamat, dan telepon cabang tidak boleh kosong' });
             }
-            db.run(
-                'UPDATE cabang SET nama_cabang = ?, alamat = ?, no_telp = ? WHERE id_cabang = ?',
-                [nextName, nextAddr, nextPhone, targetBranchId]
-            );
+            if (nextName.length > 150 || nextPhone.length > 60 || nextAddr.length > 250) {
+                return res.status(400).json({ success: false, message: 'Panjang nama, telepon, atau alamat cabang melebihi batas maksimum' });
+            }
+            branchMutation = { targetBranchId, nextName, nextAddr, nextPhone };
         }
 
-        const result = settingsService.update(globalPayload);
-        if (result.error) {
-            return res.status(400).json({ success: false, message: result.error });
+        const validation = settingsService.validate(globalPayload || {});
+        if (validation.error) {
+            return res.status(400).json({ success: false, message: validation.error });
         }
+
+        db.transaction(() => {
+            if (branchMutation) {
+                db.run(
+                    'UPDATE cabang SET nama_cabang = ?, alamat = ?, no_telp = ? WHERE id_cabang = ?',
+                    [branchMutation.nextName, branchMutation.nextAddr, branchMutation.nextPhone, branchMutation.targetBranchId]
+                );
+            }
+            settingsService.applyValidated(validation.validated);
+        });
 
         const activeBranchId = id_cabang || (req.user && req.user.id_cabang) || 'CBG001';
         const branch = db.get('SELECT id_cabang, nama_cabang, alamat, no_telp FROM cabang WHERE id_cabang = ?', [activeBranchId]) || null;
@@ -80,7 +92,7 @@ exports.updateSettings = (req, res) => {
             success: true,
             message: 'Konfigurasi berhasil disimpan',
             data: {
-                ...result.settings,
+                ...settingsService.getAll(),
                 branch
             }
         });

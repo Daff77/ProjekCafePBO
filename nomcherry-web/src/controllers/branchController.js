@@ -23,8 +23,16 @@ exports.update = (req, res) => {
         const { id } = req.params;
         const { nama_cabang, alamat, no_telp } = req.body || {};
 
-        if (!nama_cabang || !alamat || !no_telp) {
+        const cleanName = typeof nama_cabang === 'string' ? nama_cabang.trim() : '';
+        const cleanAddr = typeof alamat === 'string' ? alamat.trim() : '';
+        const cleanPhone = typeof no_telp === 'string' ? no_telp.trim() : '';
+
+        if (!cleanName || !cleanAddr || !cleanPhone) {
             return res.status(400).json({ success: false, message: 'Data cabang tidak lengkap' });
+        }
+
+        if (cleanName.length > 150 || cleanPhone.length > 60 || cleanAddr.length > 250) {
+            return res.status(400).json({ success: false, message: 'Panjang nama, telepon, atau alamat cabang melebihi batas maksimum' });
         }
 
         const existing = db.get('SELECT id_cabang FROM cabang WHERE id_cabang = ?', [id]);
@@ -34,7 +42,7 @@ exports.update = (req, res) => {
 
         db.run(
             'UPDATE cabang SET nama_cabang = ?, alamat = ?, no_telp = ? WHERE id_cabang = ?',
-            [String(nama_cabang).trim(), String(alamat).trim(), String(no_telp).trim(), id]
+            [cleanName, cleanAddr, cleanPhone, id]
         );
 
         return res.json({ success: true, message: 'Data cabang berhasil diperbarui' });

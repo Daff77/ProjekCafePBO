@@ -7,55 +7,80 @@
 <link rel="icon" type="image/png" href="assets/logo.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Urbanist:ital,wght@0,400;0,500;0,600;0,700;0,800;1,400;1,600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Urbanist:ital,wght@0,400;0,500;0,600;0,700;1,400&display=swap" rel="stylesheet">
 <style>
 :root {
-  --font: "Urbanist", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  --bg: #f2f2f1;
+  --font: "Urbanist", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", "SF Mono", ui-monospace, Menlo, monospace;
+  --bg: #fbfbfa;
   --card: #ffffff;
-  --card-2: #f6f6f5;
-  --ink: #111111;
-  --ink-2: #383838;
-  --muted: #5e5e5c;
-  --line: rgba(0, 0, 0, 0.08);
-  --line-2: rgba(0, 0, 0, 0.15);
-  --shadow: 0 1px 3px rgba(0, 0, 0, 0.04), 0 20px 35px -12px rgba(0, 0, 0, 0.1);
-  --cherry: #7a2228;
-  --cherry-hi: #60181e;
-  --cherry-soft: rgba(122, 34, 40, 0.1);
-  --cherry-ink: #ffffff;
-  --tangerine: #a33314;
-  --good: #186a42;
-  --good-soft: rgba(24, 106, 66, 0.12);
-  --bad: #a82018;
-  --bad-soft: rgba(168, 32, 24, 0.12);
-  --warn: #8f4200;
-  --warn-soft: rgba(143, 66, 0, 0.12);
+  --card-2: #f7f6f3;
+  --ink: #161615;
+  --ink-2: #2f3130;
+  --muted: #666560;
+  --line: #eaeae6;
+  --line-2: #dcdcd6;
+  --cta: #161615;
+  --cta-hi: #2d2d2b;
+  --cta-ink: #ffffff;
+  --cherry: #8b2630;
+  --cherry-soft: #fdebEc;
+  --good: #25582a;
+  --good-soft: #edf3ec;
+  --bad: #922726;
+  --bad-soft: #fdebEc;
+  --warn: #7d5100;
+  --warn-soft: #fbf3db;
+  --shadow-modal: 0 8px 28px rgba(0, 0, 0, 0.06);
   color-scheme: light;
 }
 
+html[data-theme="dark"] {
+  --bg: #111110;
+  --card: #181817;
+  --card-2: #20201e;
+  --ink: #f2f2ee;
+  --ink-2: #d6d6d1;
+  --muted: #9e9e98;
+  --line: rgba(255, 255, 255, 0.08);
+  --line-2: rgba(255, 255, 255, 0.14);
+  --cta: #f2f2ee;
+  --cta-hi: #dcdcd6;
+  --cta-ink: #141413;
+  --cherry: #ec727b;
+  --cherry-soft: rgba(236, 114, 123, 0.15);
+  --good: #7ad488;
+  --good-soft: rgba(122, 212, 136, 0.14);
+  --bad: #f28b92;
+  --bad-soft: rgba(242, 139, 146, 0.14);
+  --warn: #f5c451;
+  --warn-soft: rgba(245, 196, 81, 0.14);
+  --shadow-modal: 0 12px 32px rgba(0, 0, 0, 0.45);
+  color-scheme: dark;
+}
+
 @media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #141414;
-    --card: #1f1f1e;
-    --card-2: #272726;
-    --ink: #f4f4f2;
-    --ink-2: #dcdcd9;
-    --muted: #a6a6a2;
+  html:not([data-theme="light"]) {
+    --bg: #111110;
+    --card: #181817;
+    --card-2: #20201e;
+    --ink: #f2f2ee;
+    --ink-2: #d6d6d1;
+    --muted: #9e9e98;
     --line: rgba(255, 255, 255, 0.08);
-    --line-2: rgba(255, 255, 255, 0.15);
-    --shadow: 0 1px 3px rgba(0, 0, 0, 0.4), 0 22px 40px -12px rgba(0, 0, 0, 0.6);
-    --cherry: #f0656e;
-    --cherry-hi: #ff7f87;
-    --cherry-soft: rgba(240, 101, 110, 0.18);
-    --cherry-ink: #141414;
-    --tangerine: #ff875c;
-    --good: #51cf66;
-    --good-soft: rgba(81, 207, 102, 0.16);
-    --bad: #ff6b6b;
-    --bad-soft: rgba(255, 107, 107, 0.16);
-    --warn: #fcc419;
-    --warn-soft: rgba(252, 196, 25, 0.16);
+    --line-2: rgba(255, 255, 255, 0.14);
+    --cta: #f2f2ee;
+    --cta-hi: #dcdcd6;
+    --cta-ink: #141413;
+    --cherry: #ec727b;
+    --cherry-soft: rgba(236, 114, 123, 0.15);
+    --good: #7ad488;
+    --good-soft: rgba(122, 212, 136, 0.14);
+    --bad: #f28b92;
+    --bad-soft: rgba(242, 139, 146, 0.14);
+    --warn: #f5c451;
+    --warn-soft: rgba(245, 196, 81, 0.14);
+    --shadow-modal: 0 12px 32px rgba(0, 0, 0, 0.45);
     color-scheme: dark;
   }
 }
@@ -75,10 +100,11 @@ body {
   background: var(--bg);
   color: var(--ink);
   font-family: var(--font);
+  line-height: 1.55;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 24px 16px;
+  padding: 28px 16px;
   -webkit-font-smoothing: antialiased;
   caret-color: var(--cherry);
 }
@@ -90,15 +116,14 @@ body {
 
 .wrap {
   width: 100%;
-  max-width: 440px;
+  max-width: 420px;
 }
 
 .card {
   background: var(--card);
-  border-radius: 16px;
-  box-shadow: var(--shadow);
+  border-radius: 10px;
   border: 1px solid var(--line);
-  padding: 28px 24px;
+  padding: 32px 28px;
   position: relative;
 }
 
@@ -110,15 +135,17 @@ body {
 }
 
 .brand-mark {
-  width: 44px;
-  height: 44px;
-  border-radius: 12px;
-  background: var(--cherry);
-  color: var(--cherry-ink);
+  width: 38px;
+  height: 38px;
+  border-radius: 8px;
+  background: var(--card-2);
+  border: 1px solid var(--line);
+  color: var(--cherry);
+  font-weight: 700;
+  font-size: 13px;
   display: grid;
   place-items: center;
   flex: none;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.14);
   overflow: hidden;
 }
 
@@ -128,20 +155,50 @@ body {
   object-fit: cover;
 }
 
+.brand-text {
+  min-width: 0;
+  flex: 1;
+}
+
 .brand-text b {
   display: block;
-  font-size: 20px;
-  font-weight: 700;
+  font-size: 17px;
+  font-weight: 600;
   letter-spacing: -0.02em;
-  line-height: 1.1;
+  line-height: 1.2;
 }
 
 .brand-text small {
   display: block;
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 500;
   color: var(--muted);
-  margin-top: 2px;
+  margin-top: 1px;
+}
+
+.theme-btn {
+  width: 38px;
+  height: 38px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  flex: none;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.theme-btn:hover {
+  color: var(--ink);
+  background: var(--card-2);
+  border-color: var(--line);
+}
+
+.theme-btn svg {
+  width: 17px;
+  height: 17px;
 }
 
 .meta-bar {
@@ -150,42 +207,45 @@ body {
   justify-content: space-between;
   gap: 8px;
   flex-wrap: wrap;
-  padding: 8px 0 14px;
+  padding: 0 0 14px;
   border-bottom: 1px solid var(--line);
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 500;
   color: var(--muted);
-  margin-bottom: 20px;
+  margin-bottom: 22px;
 }
 
 .meta-bar span:last-child {
-  color: var(--ink);
+  color: var(--ink-2);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
   font-variant-numeric: tabular-nums;
-  font-weight: 700;
 }
 
 h1 {
   font-size: 24px;
-  font-weight: 700;
-  letter-spacing: -0.025em;
+  font-weight: 600;
+  letter-spacing: -0.03em;
   line-height: 1.15;
   margin: 0 0 6px;
+  text-wrap: balance;
 }
 
 .lead {
   font-size: 14px;
   color: var(--muted);
-  line-height: 1.45;
-  margin: 0 0 20px;
+  line-height: 1.55;
+  margin: 0 0 22px;
+  text-wrap: pretty;
 }
 
 .session-banner,
 .bootstrap-banner {
   display: none;
   padding: 12px 14px;
-  border-radius: 12px;
+  border-radius: 8px;
   background: var(--card-2);
-  border: 1px solid var(--line-2);
+  border: 1px solid var(--line);
   margin-bottom: 18px;
   font-size: 13px;
 }
@@ -198,6 +258,12 @@ h1 {
 .bootstrap-banner {
   background: var(--warn-soft);
   color: var(--warn);
+  border-color: transparent;
+}
+
+.bootstrap-banner code {
+  font-family: var(--font-mono);
+  font-size: 12px;
 }
 
 .session-banner-info {
@@ -208,8 +274,8 @@ h1 {
 }
 
 .session-dot {
-  width: 8px;
-  height: 8px;
+  width: 7px;
+  height: 7px;
   border-radius: 50%;
   background: var(--good);
   flex: none;
@@ -223,56 +289,60 @@ h1 {
 
 .btn-continue {
   flex: 1;
-  min-height: 38px;
-  background: var(--cherry);
-  color: var(--cherry-ink);
-  border: none;
-  border-radius: 9px;
-  padding: 8px 12px;
-  font: 700 13px var(--font);
-  cursor: pointer;
-}
-
-.btn-continue:hover {
-  background: var(--cherry-hi);
-}
-
-.btn-switch {
-  min-height: 38px;
-  background: transparent;
-  color: var(--ink-2);
-  border: 1px solid var(--line-2);
-  border-radius: 9px;
+  min-height: 40px;
+  background: var(--cta);
+  color: var(--cta-ink);
+  border: 1px solid var(--cta);
+  border-radius: 6px;
   padding: 8px 12px;
   font: 600 13px var(--font);
   cursor: pointer;
+  transition: background-color 0.15s ease, transform 0.12s ease;
+}
+
+.btn-continue:hover {
+  background: var(--cta-hi);
+}
+
+.btn-continue:active {
+  transform: scale(0.99);
+}
+
+.btn-switch {
+  min-height: 40px;
+  background: var(--card);
+  color: var(--ink-2);
+  border: 1px solid var(--line-2);
+  border-radius: 6px;
+  padding: 8px 12px;
+  font: 500 13px var(--font);
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
 }
 
 .btn-switch:hover {
   color: var(--ink);
-  background: var(--card);
+  background: var(--card-2);
 }
 
 .error,
 .success {
   display: none;
-  border-radius: 10px;
-  padding: 10px 14px;
+  border-radius: 6px;
+  padding: 10px 12px;
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 500;
   margin-bottom: 16px;
 }
 
 .error {
   background: var(--bad-soft);
   color: var(--bad);
-  border: 1px solid color-mix(in oklab, var(--bad) 30%, transparent);
 }
 
 .success {
   background: var(--good-soft);
   color: var(--good);
-  border: 1px solid color-mix(in oklab, var(--good) 30%, transparent);
 }
 
 .error.show,
@@ -289,7 +359,7 @@ h1 {
 
 label {
   font-size: 13px;
-  font-weight: 700;
+  font-weight: 600;
   color: var(--ink-2);
 }
 
@@ -299,56 +369,54 @@ label {
   align-items: center;
 }
 
-.inwrap svg {
-  position: absolute;
-  left: 12px;
-  width: 17px;
-  height: 17px;
-  color: var(--muted);
-  pointer-events: none;
-}
-
 input[type="text"],
 input[type="password"] {
   width: 100%;
   height: 44px;
-  border-radius: 11px;
+  border-radius: 6px;
   border: 1px solid var(--line-2);
   background: var(--card);
   color: var(--ink);
   font: 500 16px var(--font);
-  padding: 0 12px 0 38px;
-  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  padding: 0 12px;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+input[type="text"]::placeholder,
+input[type="password"]::placeholder {
+  color: var(--muted);
+  opacity: 0.85;
 }
 
 input[type="text"]:focus,
 input[type="password"]:focus {
   outline: none;
-  border-color: var(--cherry);
-  box-shadow: 0 0 0 3px var(--cherry-soft);
+  border-color: var(--ink);
 }
 
 .input-with-toggle input {
-  padding-right: 92px;
+  padding-right: 90px;
 }
 
 .toggle {
   position: absolute;
-  right: 6px;
+  right: 4px;
   top: 50%;
   transform: translateY(-50%);
-  min-height: 34px;
+  min-height: 36px;
   border: none;
   background: transparent;
   color: var(--muted);
   font: 600 12px var(--font);
   padding: 6px 10px;
-  border-radius: 7px;
+  border-radius: 5px;
   cursor: pointer;
+  transition: color 0.15s ease, background-color 0.15s ease;
 }
 
 .toggle:hover {
-  color: var(--cherry);
+  color: var(--ink);
+  background: var(--card-2);
 }
 
 .opts {
@@ -357,22 +425,24 @@ input[type="password"]:focus {
   justify-content: space-between;
   gap: 8px;
   flex-wrap: wrap;
-  margin: 6px 0 18px;
+  margin: 6px 0 20px;
   font-size: 13px;
   color: var(--muted);
 }
 
 .opts label {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   gap: 8px;
+  min-height: 36px;
   cursor: pointer;
   font-weight: 500;
+  color: var(--ink-2);
 }
 
 .opts input {
-  width: 18px;
-  height: 18px;
+  width: 16px;
+  height: 16px;
   margin: 0;
   accent-color: var(--cherry);
   cursor: pointer;
@@ -381,13 +451,16 @@ input[type="password"]:focus {
 .link-btn {
   background: none;
   border: 0;
+  min-height: 36px;
   padding: 6px 4px;
-  color: var(--cherry);
-  font: 600 13px var(--font);
+  color: var(--muted);
+  font: 500 13px var(--font);
   cursor: pointer;
+  transition: color 0.15s ease;
 }
 
 .link-btn:hover {
+  color: var(--ink);
   text-decoration: underline;
   text-underline-offset: 3px;
 }
@@ -395,34 +468,37 @@ input[type="password"]:focus {
 .btn {
   width: 100%;
   min-height: 44px;
-  background: var(--cherry);
-  color: var(--cherry-ink);
-  border: none;
-  border-radius: 11px;
-  font: 700 15px var(--font);
+  background: var(--cta);
+  color: var(--cta-ink);
+  border: 1px solid var(--cta);
+  border-radius: 6px;
+  font: 600 14.5px var(--font);
   cursor: pointer;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.14);
-  transition: background-color 0.15s ease;
+  transition: background-color 0.15s ease, transform 0.12s ease;
 }
 
-.btn:hover {
-  background: var(--cherry-hi);
+.btn:hover:not(:disabled) {
+  background: var(--cta-hi);
+}
+
+.btn:active:not(:disabled) {
+  transform: scale(0.99);
 }
 
 .btn:disabled {
-  opacity: 0.6;
+  opacity: 0.55;
   cursor: not-allowed;
 }
 
 .demo-section {
   display: none;
-  margin-top: 22px;
-  padding-top: 18px;
-  border-top: 1px dashed var(--line-2);
+  margin-top: 24px;
+  padding-top: 20px;
+  border-top: 1px solid var(--line);
 }
 
 .demo-section.show {
@@ -434,9 +510,20 @@ input[type="password"]:focus {
   align-items: center;
   justify-content: space-between;
   font-size: 12px;
-  font-weight: 700;
+  font-weight: 600;
   color: var(--muted);
   margin-bottom: 10px;
+}
+
+.demo-badge {
+  font-size: 11.5px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding: 2px 8px;
+  border-radius: 9999px;
+  background: var(--cherry-soft);
+  color: var(--cherry);
 }
 
 .demo-grid {
@@ -448,32 +535,42 @@ input[type="password"]:focus {
 .demo-btn {
   background: var(--card-2);
   border: 1px solid var(--line);
-  border-radius: 10px;
-  padding: 8px 10px;
+  border-radius: 8px;
+  padding: 9px 11px;
+  min-height: 44px;
   text-align: left;
   cursor: pointer;
-  transition: border-color 0.15s ease, background-color 0.15s ease;
+  transition: border-color 0.15s ease, background-color 0.15s ease, transform 0.12s ease;
 }
 
 .demo-btn:hover {
-  border-color: var(--cherry);
+  background: var(--card);
+  border-color: var(--line-2);
+}
+
+.demo-btn:active {
+  transform: scale(0.99);
 }
 
 .pill-role {
-  display: block;
-  font-size: 11px;
-  font-weight: 800;
+  display: inline-block;
+  font-size: 11.5px;
+  font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.04em;
+  color: var(--muted);
+  margin-bottom: 2px;
+}
+
+.pill-role--accent {
   color: var(--cherry);
 }
 
 .pill-name {
   display: block;
   font-size: 13px;
-  font-weight: 700;
+  font-weight: 600;
   color: var(--ink);
-  margin: 1px 0;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -481,13 +578,14 @@ input[type="password"]:focus {
 
 .pill-user {
   display: block;
+  font-family: var(--font-mono);
   font-size: 11px;
   color: var(--muted);
-  font-variant-numeric: tabular-nums;
+  margin-top: 1px;
 }
 
 .foot {
-  margin: 20px 0 0;
+  margin: 22px 0 0;
   text-align: center;
   font-size: 12px;
   color: var(--muted);
@@ -497,7 +595,7 @@ input[type="password"]:focus {
   display: none;
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.48);
+  background: rgba(17, 17, 16, 0.42);
   z-index: 100;
   align-items: center;
   justify-content: center;
@@ -510,24 +608,25 @@ input[type="password"]:focus {
 
 .help-box {
   background: var(--card);
-  border-radius: 16px;
+  border-radius: 10px;
   border: 1px solid var(--line);
   padding: 24px;
-  max-width: 400px;
+  max-width: 390px;
   width: 100%;
-  box-shadow: var(--shadow);
+  box-shadow: var(--shadow-modal);
 }
 
 .help-box h2 {
-  font-size: 18px;
-  font-weight: 700;
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
   margin: 0 0 8px;
 }
 
 .help-box p {
-  font-size: 13px;
+  font-size: 13.5px;
   color: var(--muted);
-  line-height: 1.5;
+  line-height: 1.55;
   margin: 0 0 16px;
 }
 
@@ -536,7 +635,7 @@ input[type="password"]:focus {
   padding: 10px 0;
   border-top: 1px solid var(--line);
   border-bottom: 1px solid var(--line);
-  font-size: 12px;
+  font-size: 12.5px;
   margin-bottom: 18px;
   flex-direction: column;
   gap: 6px;
@@ -547,11 +646,44 @@ input[type="password"]:focus {
 }
 
 @media (max-width: 480px) {
+  body {
+    padding: 18px 12px;
+  }
   .card {
-    padding: 22px 18px;
+    padding: 24px 18px;
   }
   .demo-grid {
     grid-template-columns: 1fr;
+  }
+}
+
+@media (pointer: coarse) {
+  .theme-btn {
+    width: 44px;
+    height: 44px;
+  }
+  .toggle,
+  .link-btn,
+  .opts label,
+  .btn-continue,
+  .btn-switch {
+    min-height: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .btn,
+  .demo-btn,
+  .theme-btn,
+  .btn-continue,
+  .btn-switch,
+  .toggle,
+  input[type="text"],
+  input[type="password"] {
+    transition: none;
   }
 }
 </style>
@@ -565,13 +697,16 @@ input[type="password"]:focus {
       </div>
       <div class="brand-text">
         <b>NomCherry Café</b>
-        <small>Point of Sale &amp; Operasional Kafe</small>
+        <small>Point of Sale &amp; Operasional</small>
       </div>
+      <button type="button" class="theme-btn" id="login-theme-btn" aria-label="Ganti Tema Terang atau Gelap" title="Ganti Tema">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"></path></svg>
+      </button>
     </div>
 
     <div class="meta-bar">
       <span id="d">Memuat tanggal...</span>
-      <span id="c">--:--</span>
+      <span id="c">--.--</span>
     </div>
 
     <div class="bootstrap-banner" id="bootstrap-banner" role="status">
@@ -582,10 +717,10 @@ input[type="password"]:focus {
     <div class="session-banner" id="session-banner">
       <div class="session-banner-info">
         <span class="session-dot"></span>
-        <span>Sesi Aktif: <strong id="active-user-name">-</strong> (<span id="active-user-role">-</span>)</span>
+        <span>Sesi aktif: <strong id="active-user-name">-</strong> (<span id="active-user-role">-</span>)</span>
       </div>
       <div class="session-banner-btns">
-        <button type="button" class="btn-continue" id="btn-resume">Lanjut ke Aplikasi →</button>
+        <button type="button" class="btn-continue" id="btn-resume">Lanjut ke Aplikasi</button>
         <button type="button" class="btn-switch" id="btn-logout-here">Ganti Akun</button>
       </div>
     </div>
@@ -600,7 +735,6 @@ input[type="password"]:focus {
       <div class="field">
         <label for="u">Username</label>
         <div class="inwrap">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
           <input id="u" name="username" type="text" autocomplete="username" placeholder="Masukkan username akun" autofocus required>
         </div>
       </div>
@@ -608,7 +742,6 @@ input[type="password"]:focus {
       <div class="field">
         <label for="p">Kata Sandi</label>
         <div class="inwrap input-with-toggle">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
           <input id="p" name="password" type="password" autocomplete="current-password" placeholder="Masukkan kata sandi" required>
           <button type="button" class="toggle" id="t" aria-label="Tampilkan kata sandi">Lihat</button>
         </div>
@@ -616,19 +749,18 @@ input[type="password"]:focus {
 
       <div class="opts">
         <label><input type="checkbox" id="r" checked> Tetap masuk di perangkat ini</label>
-        <button type="button" class="link-btn" id="lupa-btn" aria-haspopup="dialog" aria-controls="help-modal">Bantuan Akun?</button>
+        <button type="button" class="link-btn" id="lupa-btn" aria-haspopup="dialog" aria-controls="help-modal">Bantuan akun</button>
       </div>
 
       <button class="btn" id="b" type="submit">
         <span>Masuk ke Sistem</span>
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12"></line><polyline points="12 5 19 12 12 19"></polyline></svg>
       </button>
     </form>
 
     <div class="demo-section" id="demo-section">
       <div class="demo-title">
-        <span>Akses Cepat (Mode Demo Eksplisit)</span>
-        <span style="color:var(--cherry);">1-Klik Isi</span>
+        <span>Akses Cepat (Mode Demo)</span>
+        <span class="demo-badge">1-Klik</span>
       </div>
       <div class="demo-grid">
         <button type="button" class="demo-btn" data-u="daps" data-p="135">
@@ -638,7 +770,7 @@ input[type="password"]:focus {
         </button>
 
         <button type="button" class="demo-btn" data-u="admin" data-p="admin123">
-          <span class="pill-role" style="color:var(--tangerine)">Admin Utama</span>
+          <span class="pill-role pill-role--accent">Admin Utama</span>
           <span class="pill-name">Administrator</span>
           <span class="pill-user">admin</span>
         </button>
@@ -650,7 +782,7 @@ input[type="password"]:focus {
         </button>
 
         <button type="button" class="demo-btn" data-u="manager1" data-p="123">
-          <span class="pill-role" style="color:var(--good)">Manager</span>
+          <span class="pill-role">Manager</span>
           <span class="pill-name">Clarissa</span>
           <span class="pill-user">manager1</span>
         </button>
@@ -668,7 +800,7 @@ input[type="password"]:focus {
     <div class="help-creds" id="help-demo-creds">
       <div><b>Mode Demo Aktif:</b> Gunakan tombol akses cepat pada halaman login untuk pengujian lokal.</div>
     </div>
-    <button type="button" class="btn" id="close-help-btn">Tutup Bantuan</button>
+    <button type="button" class="btn" id="close-help-btn">Tutup</button>
   </div>
 </div>
 

@@ -57,9 +57,20 @@ exports.getStockList = (req, res) => {
         const rawItems = db.query(sql, params);
         const businessToday = dateService.today();
         const defaultMin = getDefaultMinStock();
+        const branchStockMap = db.syncBranchStockBatch(activeBranchId, rawItems);
+
+        // Single batched fallback query for historical expiry dates when stok_cabang.tanggal_kadaluarsa is null
+        const fallbackExpRows = db.query(
+            `SELECT id_menu, tanggal_kadaluarsa FROM stok
+             WHERE id_cabang = ? AND tanggal_kadaluarsa IS NOT NULL
+             ORDER BY tanggal ASC`,
+            [activeBranchId]
+        );
+        const fallbackExpByMenu = new Map();
+        fallbackExpRows.forEach(r => fallbackExpByMenu.set(r.id_menu, r.tanggal_kadaluarsa));
 
         let enhanced = rawItems.map(item => {
-            const branchStock = db.syncBranchStockRow(activeBranchId, item.id_menu);
+            const branchStock = branchStockMap.get(item.id_menu);
             const stok = branchStock ? branchStock.stok : item.menu_stok;
             const minStok = branchStock && Number.isInteger(branchStock.min_stok)
                 ? branchStock.min_stok
@@ -67,13 +78,7 @@ exports.getStockList = (req, res) => {
 
             let expDate = branchStock ? branchStock.tanggal_kadaluarsa : null;
             if (!expDate) {
-                const latestExp = db.get(
-                    `SELECT tanggal_kadaluarsa FROM stok
-                     WHERE id_menu = ? AND id_cabang = ? AND tanggal_kadaluarsa IS NOT NULL
-                     ORDER BY tanggal DESC LIMIT 1`,
-                    [item.id_menu, activeBranchId]
-                );
-                expDate = latestExp ? latestExp.tanggal_kadaluarsa : null;
+                expDate = fallbackExpByMenu.get(item.id_menu) || null;
             }
 
             const expInfo = dateService.evaluateExpiry(expDate, businessToday);

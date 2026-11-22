@@ -313,15 +313,27 @@ exports.getDashboardMetrics = (req, res) => {
                 };
             });
 
-        const branchComp = db.query(`
-            SELECT c.id_cabang, c.nama_cabang,
-                   COUNT(p.id_pesanan) AS order_count,
-                   COALESCE(SUM(p.total), 0) AS revenue
-            FROM cabang c
-            LEFT JOIN pesanan p ON c.id_cabang = p.id_cabang AND p.status = 'completed'
-            GROUP BY c.id_cabang, c.nama_cabang
-            ORDER BY c.id_cabang ASC
-        `);
+        const isCashier = Boolean(req.user && req.user.peran === 'kasir');
+        const branchComp = isCashier
+            ? db.query(`
+                SELECT c.id_cabang, c.nama_cabang,
+                       COUNT(p.id_pesanan) AS order_count,
+                       COALESCE(SUM(p.total), 0) AS revenue
+                FROM cabang c
+                LEFT JOIN pesanan p ON c.id_cabang = p.id_cabang AND p.status = 'completed'
+                WHERE c.id_cabang = ?
+                GROUP BY c.id_cabang, c.nama_cabang
+                ORDER BY c.id_cabang ASC
+            `, [branch])
+            : db.query(`
+                SELECT c.id_cabang, c.nama_cabang,
+                       COUNT(p.id_pesanan) AS order_count,
+                       COALESCE(SUM(p.total), 0) AS revenue
+                FROM cabang c
+                LEFT JOIN pesanan p ON c.id_cabang = p.id_cabang AND p.status = 'completed'
+                GROUP BY c.id_cabang, c.nama_cabang
+                ORDER BY c.id_cabang ASC
+            `);
 
         const recentOrders = db.query(`
             SELECT p.id_pesanan, p.nama_pelanggan, p.jenis_pesanan, p.nomor_meja,
@@ -445,19 +457,27 @@ exports.getAnalytics = (req, res) => {
             WHERE p.status = 'completed' ${branchOnlySql}
             GROUP BY ym
             ORDER BY ym DESC
-            LIMIT 6
+            LIMIT 12
         `, [modifier, ...branchOnlyParams]);
 
-        const monthly = monthlyRows.slice().reverse().map(row => {
-            const monthIndex = parseInt(String(row.ym).slice(5, 7), 10) - 1;
-            return {
-                ym: row.ym,
-                label: MONTH_LABELS[monthIndex] || String(row.ym),
-                total: row.total,
-                nett: row.nett,
-                orders: row.orders
-            };
-        });
+        const monthlyByYm = new Map(monthlyRows.map(r => [String(r.ym), r]));
+        const refToday = deCheck.value || dateService.today();
+        const [refYear, refMonth] = refToday.slice(0, 7).split('-').map(Number);
+        const monthly = [];
+        for (let offset = 5; offset >= 0; offset--) {
+            const dt = new Date(Date.UTC(refYear, refMonth - 1 - offset, 1));
+            const y = dt.getUTCFullYear();
+            const m = dt.getUTCMonth() + 1;
+            const ym = `${y}-${String(m).padStart(2, '0')}`;
+            const found = monthlyByYm.get(ym);
+            monthly.push({
+                ym,
+                label: MONTH_LABELS[m - 1] || ym,
+                total: found ? Number(found.total || 0) : 0,
+                nett: found ? Number(found.nett || 0) : 0,
+                orders: found ? Number(found.orders || 0) : 0
+            });
+        }
 
         const heatRows = db.query(`
             SELECT CAST(strftime('%w', p.tanggal_pesanan, ?) AS INTEGER) AS dow,

@@ -317,6 +317,26 @@ function migrateSchema() {
         db.exec('UPDATE menu SET min_stok = 5 WHERE min_stok IS NULL');
     }
 
+    // Repair known dead 404 Unsplash seed URLs idempotently without touching custom images
+    const deadSeedImageFixes = [
+        [
+            'https://images.unsplash.com/photo-1558857563-b37cf5a5b5dc?auto=format&fit=crop&w=600&q=80',
+            'https://images.unsplash.com/photo-1558160074-4d7d8bdf4256?auto=format&fit=crop&w=600&q=80'
+        ],
+        [
+            'https://images.unsplash.com/photo-1621996346565-e3d5d628178d?auto=format&fit=crop&w=600&q=80',
+            'https://images.unsplash.com/photo-1563379926898-05f4575a45d8?auto=format&fit=crop&w=600&q=80'
+        ],
+        [
+            'https://images.unsplash.com/photo-1576107232684-1279f3908594?auto=format&fit=crop&w=600&q=80',
+            'https://images.unsplash.com/photo-1573080496219-bb080dd4f877?auto=format&fit=crop&w=600&q=80'
+        ]
+    ];
+    const repairImgStmt = db.prepare('UPDATE menu SET gambar = ? WHERE gambar = ?');
+    for (const [deadUrl, liveUrl] of deadSeedImageFixes) {
+        repairImgStmt.run(liveUrl, deadUrl);
+    }
+
     // stok table constraint & stok_awal
     const stokMaster = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'stok'").get();
     if (stokMaster && stokMaster.sql && !stokMaster.sql.includes("'OPNAME'")) {
@@ -632,16 +652,16 @@ function upgradeMenuCatalog({ updateExisting = false } = {}) {
         { id: 'MNU007', nama: 'Artisan Uji Matcha Latte', harga: 26000, stok: 20, kategori: 'Minuman', desc: 'Matcha grade seremonial asli Uji, Kyoto yang di-whisk dengan susu segar dingin dan aroma umami khas.', gambar: 'https://images.unsplash.com/photo-1536256263959-770b48d82b0a?auto=format&fit=crop&w=600&q=80' },
         { id: 'MNU008', nama: 'NomCherry Berry Sparkler', harga: 22000, stok: 25, kategori: 'Minuman', desc: 'Minuman soda mocktail menyegarkan dengan puree cherry segar, buah berry merah, lemon dan daun mint dingin.', gambar: 'https://images.unsplash.com/photo-1513558161293-cdaf765ed2fd?auto=format&fit=crop&w=600&q=80' },
         { id: 'MNU009', nama: 'Taro Velvet Frappe', harga: 24000, stok: 17, kategori: 'Minuman', desc: 'Minuman taro ungu pekat yang di-blend dengan es krim vanila, keju mascarpone foam dan remah biskuit.', gambar: 'https://images.unsplash.com/photo-1577805947697-89e18249d767?auto=format&fit=crop&w=600&q=80' },
-        { id: 'MNU010', nama: 'Earl Grey Milk Tea with Boba', harga: 23000, stok: 24, kategori: 'Minuman', desc: 'Teh hitam bergamot aromatik diseduh dengan susu segar dan topping boba tapioka gula aren kenyal.', gambar: 'https://images.unsplash.com/photo-1558857563-b37cf5a5b5dc?auto=format&fit=crop&w=600&q=80' },
+        { id: 'MNU010', nama: 'Earl Grey Milk Tea with Boba', harga: 23000, stok: 24, kategori: 'Minuman', desc: 'Teh hitam bergamot aromatik diseduh dengan susu segar dan topping boba tapioka gula aren kenyal.', gambar: 'https://images.unsplash.com/photo-1558160074-4d7d8bdf4256?auto=format&fit=crop&w=600&q=80' },
         { id: 'MNU011', nama: 'Belgian Dark Chocolate Hazelnut', harga: 25000, stok: 19, kategori: 'Minuman', desc: 'Cokelat hitam Belgia 70% cair kental dengan pasta hazelnut panggang dan taburan sea salt flakes.', gambar: 'https://images.unsplash.com/photo-1542990253-0d0f5be5f0ed?auto=format&fit=crop&w=600&q=80' },
         { id: 'MNU012', nama: 'Teh Manis Melati Heritage', harga: 8000, stok: 40, kategori: 'Minuman', desc: 'Teh seduh daun melati tradisional khas Jawa Timur dengan gula tebu murni, disajikan dingin atau panas.', gambar: 'https://images.unsplash.com/photo-1576092768241-dec231879fc3?auto=format&fit=crop&w=600&q=80' },
         { id: 'MNU013', nama: 'Es Teh Lemon Mint Fresh', harga: 12000, stok: 30, kategori: 'Minuman', desc: 'Es teh melati segar dengan perasan jeruk lemon asli, madu hutan alami dan remasan daun mint segar.', gambar: 'https://images.unsplash.com/photo-1556881286-fc6915169721?auto=format&fit=crop&w=600&q=80' },
-        { id: 'MNU014', nama: 'Spaghetti Aglio Olio Smoked Beef', harga: 34000, stok: 18, kategori: 'Makanan', desc: 'Pasta spaghetti al dente ditumis dengan extra virgin olive oil, bawang putih cincang, chili flakes, dan irisan daging asap gurih.', gambar: 'https://images.unsplash.com/photo-1621996346565-e3d5d628178d?auto=format&fit=crop&w=600&q=80' },
+        { id: 'MNU014', nama: 'Spaghetti Aglio Olio Smoked Beef', harga: 34000, stok: 18, kategori: 'Makanan', desc: 'Pasta spaghetti al dente ditumis dengan extra virgin olive oil, bawang putih cincang, chili flakes, dan irisan daging asap gurih.', gambar: 'https://images.unsplash.com/photo-1563379926898-05f4575a45d8?auto=format&fit=crop&w=600&q=80' },
         { id: 'MNU015', nama: 'Japanese Chicken Katsu Curry', harga: 38000, stok: 15, kategori: 'Makanan', desc: 'Fillet dada ayam goreng tepung roti super renyah disajikan dengan saus kari Jepang kental harum, wortel, kentang dan nasi hangat.', gambar: 'https://images.unsplash.com/photo-1604908176997-125f25cc6f3d?auto=format&fit=crop&w=600&q=80' },
         { id: 'MNU016', nama: 'NomCherry Beef Truffle Burger', harga: 42000, stok: 12, kategori: 'Makanan', desc: 'Patty daging sapi panggang juicy 150g dengan lelehan keju cheddar merah, saus truffle aioli, dan caramelized onion dalam brioche bun lembut.', gambar: 'https://images.unsplash.com/photo-1568901346375-23c9450c58cd?auto=format&fit=crop&w=600&q=80' },
         { id: 'MNU017', nama: 'Chicken Teriyaki Rice Bowl', harga: 32000, stok: 20, kategori: 'Makanan', desc: 'Potongan ayam panggang saus teriyaki manis gurih disajikan di atas mangkuk nasi Jepang dengan tamagoyaki dan taburan biji wijen sangrai.', gambar: 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=600&q=80' },
         { id: 'MNU018', nama: 'Mie Goreng Spesial Kafe', harga: 24000, stok: 25, kategori: 'Makanan', desc: 'Mie telur kenyal dimasak bumbu rempah gurih khas kafe dengan suwiran ayam, bakso sapi, sosis, telur mata sapi dan kerupuk renyah.', gambar: 'https://images.unsplash.com/photo-1612927601601-6638404737ce?auto=format&fit=crop&w=600&q=80' },
-        { id: 'MNU019', nama: 'Truffle Parmesan French Fries', harga: 22000, stok: 25, kategori: 'Snack', desc: 'Kentang goreng impor potong tebal digoreng emas renyah, dibalur minyak truffle wangi dan parutan keju parmesan melimpah.', gambar: 'https://images.unsplash.com/photo-1576107232684-1279f3908594?auto=format&fit=crop&w=600&q=80' },
+        { id: 'MNU019', nama: 'Truffle Parmesan French Fries', harga: 22000, stok: 25, kategori: 'Snack', desc: 'Kentang goreng impor potong tebal digoreng emas renyah, dibalur minyak truffle wangi dan parutan keju parmesan melimpah.', gambar: 'https://images.unsplash.com/photo-1573080496219-bb080dd4f877?auto=format&fit=crop&w=600&q=80' },
         { id: 'MNU020', nama: 'Golden Crispy Chicken Popcorn', harga: 25000, stok: 20, kategori: 'Snack', desc: 'Bite-sized daging ayam renyah berbumbu garlic pepper gurih, disajikan dengan saus spicy mayo creamy buatan kafe.', gambar: 'https://images.unsplash.com/photo-1626082927389-6cd097cdc6ec?auto=format&fit=crop&w=600&q=80' },
         { id: 'MNU021', nama: 'NomCherry Basque Burnt Cheesecake', harga: 32000, stok: 14, kategori: 'Dessert', desc: 'Cheesecake panggang khas Basque yang karamel gosong di luar dengan lelehan krim keju lembut di dalam serta compote buah cherry asam manis.', gambar: 'https://images.unsplash.com/photo-1533134242443-d4fd215305ad?auto=format&fit=crop&w=600&q=80' },
         { id: 'MNU022', nama: 'Butter Croissant with Berry Compote', harga: 26000, stok: 16, kategori: 'Dessert', desc: 'Pastry mentega Prancis dengan puluhan lapisan renyah garing beraroma butter kaya, disajikan hangat dengan selai buah berry.', gambar: 'https://images.unsplash.com/photo-1555507036-ab1f4038808a?auto=format&fit=crop&w=600&q=80' },
@@ -774,6 +794,35 @@ function transaction(fn) {
     }
 }
 
+/**
+ * Batch-resolves branch stock rows for a list of menu records in O(1) SQL queries
+ * when rows are already initialized and in sync, falling back to syncBranchStockRow
+ * only for newly discovered items or external raw-SQL mutations.
+ */
+function syncBranchStockBatch(id_cabang, menuRows) {
+    const branchId = id_cabang || 'CBG001';
+    const resultMap = new Map();
+    if (!Array.isArray(menuRows) || menuRows.length === 0) {
+        return resultMap;
+    }
+
+    const existingRows = db.prepare('SELECT * FROM stok_cabang WHERE id_cabang = ?').all(branchId);
+    const byMenu = new Map(existingRows.map(r => [r.id_menu, r]));
+
+    for (const item of menuRows) {
+        const menuStok = item.stok !== undefined ? item.stok : item.menu_stok;
+        const row = byMenu.get(item.id_menu);
+        if (!row || (menuStok !== undefined && menuStok !== row.menu_stok_snapshot)) {
+            const synced = syncBranchStockRow(branchId, item.id_menu);
+            if (synced) resultMap.set(item.id_menu, synced);
+        } else {
+            resultMap.set(item.id_menu, row);
+        }
+    }
+
+    return resultMap;
+}
+
 initDatabase();
 
 module.exports = {
@@ -783,6 +832,7 @@ module.exports = {
     bootstrapProductionAdminFromEnv,
     transaction,
     syncBranchStockRow,
+    syncBranchStockBatch,
     applyBranchStockChange,
     query(sql, params = []) {
         return db.prepare(sql).all(...params);

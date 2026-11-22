@@ -203,21 +203,23 @@ function resolveAuthorizedBranch(req, requestedBranch, { allowAll = false, fallb
     return { branchId: raw };
 }
 
-function cookieOptions() {
+function cookieOptions({ persistent = true } = {}) {
     const parts = [
         'Path=/',
         'HttpOnly',
-        'SameSite=Strict',
-        `Max-Age=${SESSION_TTL_SECONDS}`
+        'SameSite=Strict'
     ];
+    if (persistent !== false) {
+        parts.push(`Max-Age=${SESSION_TTL_SECONDS}`);
+    }
     if (process.env.NODE_ENV === 'production') {
         parts.push('Secure');
     }
     return parts.join('; ');
 }
 
-function setSessionCookie(res, token) {
-    res.setHeader('Set-Cookie', `${COOKIE_NAME}=${token}; ${cookieOptions()}`);
+function setSessionCookie(res, token, options = {}) {
+    res.setHeader('Set-Cookie', `${COOKIE_NAME}=${token}; ${cookieOptions(options)}`);
 }
 
 function clearSessionCookie(res) {
@@ -230,6 +232,20 @@ function requireAuth(req, res, next) {
         return res.status(401).json({ success: false, message: 'Sesi tidak valid atau telah berakhir. Silakan login kembali.' });
     }
     req.user = user;
+
+    if (
+        Boolean(user.must_change_password) &&
+        ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method) &&
+        req.path !== '/auth/change-password' &&
+        req.path !== '/auth/logout'
+    ) {
+        return res.status(403).json({
+            success: false,
+            code: 'PASSWORD_CHANGE_REQUIRED',
+            message: 'Anda wajib mengganti kata sandi sementara terlebih dahulu pada menu Pengaturan.'
+        });
+    }
+
     return next();
 }
 

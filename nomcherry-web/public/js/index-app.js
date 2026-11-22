@@ -4,7 +4,8 @@
   document.addEventListener('error', (event) => {
     const image = event.target;
     if (image && image.tagName === 'IMG' && image.dataset && image.dataset.imgFallback) {
-      if (image.src !== image.dataset.imgFallback) {
+      if (image.src !== image.dataset.imgFallback && !image.src.endsWith(image.dataset.imgFallback)) {
+        image.classList.add('is-fallback');
         image.src = image.dataset.imgFallback;
       }
     }
@@ -96,6 +97,7 @@
     orderMap: new Map(),
     inventory: [],
     inventoryLogs: [],
+    users: [],
     settingsPermissions: {
       can_edit_business: false,
       can_edit_branch: false
@@ -510,7 +512,8 @@
       username: sessionUser.username || '',
       peran: sessionUser.peran || 'kasir',
       id_cabang: sessionUser.id_cabang || 'CBG001',
-      nama_cabang: sessionUser.nama_cabang || ''
+      nama_cabang: sessionUser.nama_cabang || '',
+      must_change_password: Boolean(sessionUser.must_change_password)
     };
     STATE.assignedBranch = STATE.user.id_cabang || 'CBG001';
 
@@ -525,6 +528,24 @@
     }
 
     sessionStorage.setItem('nomcherry_active_branch', STATE.activeBranch);
+  }
+
+  function syncMustChangePasswordUi() {
+    const mustChange = Boolean(STATE.user.must_change_password);
+    const pill = document.getElementById('st-session-pill');
+    if (pill) {
+      pill.className = mustChange ? 'pill pill--warn' : 'pill pill--good';
+      pill.textContent = mustChange ? 'Wajib Ganti Sandi' : 'Sesi Terautentikasi';
+    }
+    if (mustChange) {
+      setInlineAlert(
+        'must-change-pwd-banner',
+        'Keamanan Akun: Anda masuk menggunakan kata sandi awal atau hasil reset Administrator. Buat kata sandi baru minimal 8 karakter pada formulir "Ubah Kata Sandi" di bawah sebelum membuka fitur operasional lain.',
+        'warn'
+      );
+    } else {
+      setInlineAlert('must-change-pwd-banner', '');
+    }
   }
 
   function populateBranchSelector() {
@@ -544,14 +565,20 @@
     branchSelect.disabled = STATE.user.peran === 'kasir';
   }
 
-  function renderHeaderAndSessionUi() {
-    const initials = (STATE.user.nama_pengguna || 'NC')
-      .split(' ')
+  function extractInitials(fullName, fallback = 'NC') {
+    const letters = String(fullName || '')
+      .replace(/[()[\]]/g, ' ')
+      .split(/\s+/)
+      .map(w => w.replace(/[^a-zA-Z0-9]/g, ''))
       .filter(Boolean)
-      .map(w => w[0])
-      .join('')
-      .slice(0, 2)
-      .toUpperCase() || 'NC';
+      .map(w => w[0]);
+    if (letters.length === 0) return fallback;
+    if (letters.length === 1) return String(fullName || '').replace(/[^a-zA-Z0-9]/g, '').slice(0, 2).toUpperCase() || fallback;
+    return (letters[0] + letters[1]).toUpperCase();
+  }
+
+  function renderHeaderAndSessionUi() {
+    const initials = extractInitials(STATE.user.nama_pengguna, 'NC');
     const roleName = (STATE.user.peran || 'kasir').toUpperCase();
     const activeMeta = getActiveBranchMeta();
     const assignedMeta = getBranchMeta(STATE.assignedBranch);
@@ -621,6 +648,7 @@
       now.toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) +
       ` · Cabang Aktif: ${activeMeta.nama_cabang} (${STATE.activeBranch})`
     );
+    syncMustChangePasswordUi();
   }
 
   function updateSyncStatusIndicator(mode = 'ready', detail = '') {
@@ -656,6 +684,10 @@
   }
 
   function switchView(viewName) {
+    if (STATE.user.must_change_password && viewName !== 'settings') {
+      showToast('Perbarui kata sandi sementara Anda terlebih dahulu pada halaman Pengaturan.', 'warning');
+      viewName = 'settings';
+    }
     if (!canView(viewName)) {
       showToast('Peran Anda tidak memiliki akses ke halaman tersebut.', 'warning');
       return;
@@ -699,6 +731,15 @@
     document.getElementById('notif-popover')?.classList.remove('is-open');
     document.getElementById('sidebar-user-btn')?.setAttribute('aria-expanded', 'false');
     document.getElementById('notif-btn')?.setAttribute('aria-expanded', 'false');
+
+    if (viewName === 'settings' && STATE.user.peran === 'admin' && STATE.users.length === 0) {
+      loadAdminUsers();
+    } else if (
+      (viewName === 'inventory' && STATE.inventoryLogs.length === 0 && !STATE.isSyncing) ||
+      (viewName === 'reports' && !STATE.analytics && !STATE.isSyncing)
+    ) {
+      syncWithBackend({ background: false });
+    }
   }
 
   /* ============================================================
@@ -873,6 +914,9 @@
       if (!dash) {
         deltaEl.classList.add('delta--flat');
         deltaEl.textContent = 'Memuat';
+      } else if (totals.order_count === 0 && STATE.overviewRange === 'today') {
+        deltaEl.classList.add('delta--flat');
+        deltaEl.textContent = 'Belum Ada Transaksi';
       } else if (comparison.delta_pct === null) {
         deltaEl.classList.add('delta--flat');
         deltaEl.textContent = totals.order_count === 0 ? '0 Transaksi' : periodLabel;
@@ -922,6 +966,9 @@
       xEl.innerHTML = xLabels.map(lbl => `<span>${esc(lbl)}</span>`).join('');
     }
     if (emptyEl) {
+      const areaWrap = emptyEl.closest('.area');
+      const isAreaEmpty = !dash || geom.isEmpty;
+      if (areaWrap) areaWrap.classList.toggle('is-empty', isAreaEmpty);
       if (!dash) {
         emptyEl.hidden = false;
         emptyEl.textContent = 'Memuat data grafik penjualan...';
@@ -936,7 +983,7 @@
     // Category Split Bar & Legend
     const splitBar = document.getElementById('ov-split-bar');
     const splitLeg = document.getElementById('ov-split-leg');
-    const catColors = ['var(--accent)', 'var(--tangerine)', 'var(--good)', 'var(--c-work)', 'var(--muted)'];
+    const catColors = ['var(--s-1)', 'var(--s-2)', 'var(--s-3)', 'var(--s-4)', 'var(--s-5)'];
     if (splitBar && splitLeg) {
       if (catBreakdown.length === 0) {
         splitBar.innerHTML = '';
@@ -1059,19 +1106,18 @@
           const stateTxt = item.is_expired
             ? 'Kedaluwarsa'
             : (item.status_stok === 'Habis' ? 'Habis' : (item.is_near_expiry ? `H-${item.days_until_expiry} Exp` : (item.status_stok || 'Aman')));
-          const color = isBad ? 'var(--bad)' : isWarn ? 'var(--tangerine)' : 'var(--good)';
+          const color = isBad ? 'var(--bad)' : isWarn ? 'var(--warn)' : 'var(--good)';
           const actionAttrs = canManageStock
             ? `data-restock-id="${esc(item.id)}" title="Kelola stok ${esc(item.nama)}"`
             : `aria-disabled="true" style="cursor:default;" title="${esc(item.nama)} (${esc(item.stok)} porsi)"`;
           return `
             <button type="button" class="jar ${stateCls}" ${actionAttrs}>
-              <div class="jar__glass" style="--fill:${pct}; --jar-c:${color}">
-                <span class="jar__lid"></span>
-                <div class="jar__liquid"></div>
-                <span class="jar__icon" aria-hidden="true">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 8h1a4 4 0 1 1 0 8h-1"></path><path d="M3 8h14v9a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4Z"></path></svg>
-                </span>
+              <div class="jar__head">
                 <span class="jar__pct">${esc(item.stok)}</span>
+                <span class="jar__unit">porsi</span>
+              </div>
+              <div class="jar__track" aria-hidden="true">
+                <div class="jar__bar" style="--fill:${pct}; --jar-c:${color}"></div>
               </div>
               <div class="jar__text">
                 <b>${esc(item.nama)}</b>
@@ -1144,13 +1190,12 @@
       }
     }
 
-    // Loyalty Module Preview (explicitly non-active)
+    // Loyalty Module Preview (explicitly non-active compact strip)
     const memEl = document.getElementById('ov-members-preview');
     if (memEl) {
       memEl.innerHTML = `
-        <div style="padding:10px 4px;font-size:var(--fs-xs);color:var(--muted);line-height:1.5;">
-          <strong style="display:block;color:var(--ink);margin-bottom:4px;">Program Poin &amp; Tier Belum Diaktifkan</strong>
-          Sistem saat ini belum menyimpan basis data poin member. Untuk potongan harga operasional, gunakan fitur <b>Potongan Promo Manual</b> pada halaman Kasir POS.
+        <div style="font-size:var(--fs-2xs);color:var(--muted);line-height:1.45;">
+          Basis data poin member belum diaktifkan pada rilis ini. Gunakan <b>Potongan Promo Manual</b> di Kasir POS untuk diskon transaksi.
         </div>
       `;
     }
@@ -1203,6 +1248,14 @@
     const navCartBadge = document.getElementById('nav-cart-badge');
     if (navCartBadge) navCartBadge.textContent = `${activeMenus.length} Menu`;
 
+    const renderSig = `${STATE.showPhotos}|` + filtered.map(
+      m => `${m.id_menu}:${m.nama_menu}:${m.harga}:${m.stok}:${m.is_expired}:${m.is_near_expiry}:${m.days_until_expiry}:${m.gambar}:${m.deskripsi}`
+    ).join('||');
+    if (grid.dataset.renderSig === renderSig) {
+      return;
+    }
+    grid.dataset.renderSig = renderSig;
+
     if (filtered.length === 0) {
       grid.innerHTML = '<div style="grid-column:1/-1;padding:32px;text-align:center;color:var(--muted);">Tidak ada menu yang cocok dengan filter pencarian.</div>';
       return;
@@ -1228,9 +1281,11 @@
           : `Stok ${m.stok} · H-${m.days_until_expiry}`;
       }
 
+      const imgSrc = m.gambar || 'assets/logo.png';
+      const imgCls = imgSrc === 'assets/logo.png' ? 'prod-img is-fallback' : 'prod-img';
       const imgHtml = STATE.showPhotos ? `
         <div class="prod-img-wrap">
-          <img class="prod-img" src="${esc(m.gambar || 'assets/logo.png')}" alt="${esc(m.nama_menu)}" loading="lazy" data-img-fallback="assets/logo.png">
+          <img class="${imgCls}" src="${esc(imgSrc)}" alt="${esc(m.nama_menu)}" loading="lazy" data-img-fallback="assets/logo.png">
           <span class="${badgeCls}">${esc(badgeTxt)}</span>
         </div>
       ` : '';
@@ -1374,7 +1429,7 @@
     const cashVal = raw === '' ? NaN : Number(raw);
 
     if (qtyCount === 0 || total === 0) {
-      changeEl.textContent = '—';
+      changeEl.textContent = '-';
       changeEl.style.color = 'var(--muted)';
       return;
     }
@@ -1419,9 +1474,9 @@
 
     setTxt('cart-qty-count', String(qtyCount));
     setTxt('cart-subtotal-val', formatRp(subtotal));
-    setTxt('cart-discount-val', discount > 0 ? '-' + formatRp(discount) : '—');
+    setTxt('cart-discount-val', discount > 0 ? '-' + formatRp(discount) : '-');
     setTxt('cart-tax-label', `Pajak Restoran PB1 (${STATE.taxRate}%)`);
-    setTxt('cart-tax-val', qtyCount > 0 ? formatRp(tax) : '—');
+    setTxt('cart-tax-val', qtyCount > 0 ? formatRp(tax) : '-');
     setTxt('cart-total-val', formatRp(total));
 
     // Mobile persistent cart summary bar
@@ -1657,6 +1712,14 @@
       return matchCat && matchSearch;
     });
 
+    const renderSig = filtered.map(
+      m => `${m.id_menu}:${m.nama_menu}:${m.harga}:${m.stok}:${m.is_expired}:${m.is_near_expiry}:${m.gambar}:${m.deskripsi}`
+    ).join('||');
+    if (grid.dataset.renderSig === renderSig) {
+      return;
+    }
+    grid.dataset.renderSig = renderSig;
+
     if (filtered.length === 0) {
       grid.innerHTML = '<div style="grid-column:1/-1;padding:28px;text-align:center;color:var(--muted);">Tidak ada menu yang sesuai filter di katalog.</div>';
       return;
@@ -1667,10 +1730,12 @@
         ? 'prod-stock-badge prod-stock-badge--bad'
         : (m.is_near_expiry ? 'prod-stock-badge prod-stock-badge--warn' : 'prod-stock-badge');
       const badgeTxt = m.is_expired ? 'Kedaluwarsa' : `Stok: ${m.stok}`;
+      const imgSrc = m.gambar || 'assets/logo.png';
+      const imgCls = imgSrc === 'assets/logo.png' ? 'prod-img is-fallback' : 'prod-img';
       return `
         <article class="prod-card" style="cursor:default;">
           <div class="prod-img-wrap">
-            <img class="prod-img" src="${esc(m.gambar || 'assets/logo.png')}" alt="${esc(m.nama_menu)}" loading="lazy" data-img-fallback="assets/logo.png">
+            <img class="${imgCls}" src="${esc(imgSrc)}" alt="${esc(m.nama_menu)}" loading="lazy" data-img-fallback="assets/logo.png">
             <span class="${badgeCls}">${esc(badgeTxt)}</span>
           </div>
           <span class="prod-cat">${esc(m.kategori)} · ${esc(m.id_menu)}</span>
@@ -1742,13 +1807,13 @@
 
       return `
         <div class="ac-row" data-log-id="${esc(log.id_stok)}">
-          <div class="tx__ico" style="color:${deltaColor};font-weight:800;">${esc(deltaStr)}</div>
+          <div class="tx__ico" style="color:${deltaColor};font-weight:600;">${esc(deltaStr)}</div>
           <div class="ac-row__who">
             <b>${esc(log.nama_menu || log.id_menu)}</b>
             <small>${esc(log.keterangan || '-')} · Oleh: <b>${esc(userLbl)}</b>${esc(expPart)}</small>
           </div>
           <div class="ac-row__acc">${esc(waktu)}</div>
-          <div class="ac-row__cat num">Awal ${esc(stokAwal)} → <b>Sisa ${esc(log.stok_sisa)}</b></div>
+          <div class="ac-row__cat num">Awal ${esc(stokAwal)} · <b>Sisa ${esc(log.stok_sisa)}</b></div>
           <div class="ac-row__status"><span class="pill ${cfg.cls}">${esc(cfg.lbl)}</span></div>
           <div style="text-align:right;font-size:var(--fs-2xs);color:var(--muted);">${esc(log.nama_cabang || log.id_cabang || STATE.activeBranch)}</div>
         </div>
@@ -1844,7 +1909,7 @@
 
       return `
         <div class="ac-row" data-inv-row="${esc(item.id)}">
-          <div class="tx__ico" style="font-weight:800;">${esc(item.stok)}</div>
+          <div class="tx__ico" style="font-weight:600;">${esc(item.stok)}</div>
           <div class="ac-row__who">
             <b>${esc(item.nama)}</b>
             <small>Kode: ${esc(item.id)} · ${esc(item.kategori)} · Min Alert: <b>${esc(item.min_stok ?? 5)}</b> · ${esc(expiry)}</small>
@@ -1909,7 +1974,7 @@
           <div class="bars__col ${index === data.monthly.length - 1 ? 'is-now' : ''}">
             <span class="bars__val priv">${formatCompactRp(row.total)}</span>
             <div class="bars__stack">
-              <i style="height:${Math.max(4, Math.round((Number(row.total || 0) / maxTotal) * 120))}px;background:var(--accent)"></i>
+              <i style="height:${Math.max(4, Math.round((Number(row.total || 0) / maxTotal) * 120))}px"></i>
             </div>
             <span class="bars__lbl">${esc(row.label)} · ${esc(row.orders)}x</span>
           </div>
@@ -1922,7 +1987,7 @@
       if (!data || !data.category_breakdown || data.category_breakdown.length === 0) {
         catEl.innerHTML = empty;
       } else {
-        const colors = ['var(--accent)', 'var(--tangerine)', 'var(--good)', 'var(--c-work)', 'var(--muted)'];
+        const colors = ['var(--s-1)', 'var(--s-2)', 'var(--s-3)', 'var(--s-4)', 'var(--s-5)'];
         catEl.innerHTML = data.category_breakdown.map((row, index) => `
           <div class="an-cat">
             <div class="an-cat__top">
@@ -1977,8 +2042,8 @@
     el.innerHTML = `
       <div style="padding:28px 20px;max-width:620px;margin:0 auto;text-align:center;display:flex;flex-direction:column;gap:10px;align-items:center;">
         <span class="pill pill--warn">Status Modul: Belum Diaktifkan</span>
-        <h2 style="font-size:var(--fs-lg);font-weight:700;">Program Member &amp; Poin Loyalitas Belum Tersedia</h2>
-        <p style="font-size:var(--fs-xs);color:var(--muted);line-height:1.6;">
+        <h2 style="font-size:var(--fs-lg);font-weight:600;">Program Member &amp; Poin Loyalitas Belum Tersedia</h2>
+        <p style="font-size:var(--fs-sm);color:var(--muted);line-height:1.6;">
           Basis data keanggotaan, perhitungan poin otomatis, serta penukaran reward belum diimplementasikan pada rilis operasional ini. Halaman ini tidak menampilkan data pelanggan fiktif agar laporan operasional tetap akurat.
         </p>
         <div class="info-strip" style="width:100%;justify-content:center;margin-top:4px;">
@@ -1998,6 +2063,7 @@
     renderInventoryView();
     renderReportsView();
     renderMembersView();
+    renderAdminUsers();
   }
 
   /* ============================================================
@@ -2097,6 +2163,84 @@
     populateBranchSelector();
   }
 
+  function renderAdminUsers() {
+    const card = document.getElementById('admin-users-card');
+    const listEl = document.getElementById('admin-users-list');
+    if (!card || !listEl) return;
+
+    if (STATE.user.peran !== 'admin') {
+      card.style.display = 'none';
+      return;
+    }
+    card.style.display = '';
+
+    const branchSel = document.getElementById('new-user-branch');
+    if (branchSel && STATE.branches.length > 0) {
+      const prev = branchSel.value || STATE.activeBranch;
+      branchSel.innerHTML = STATE.branches.map(b => (
+        `<option value="${esc(b.id_cabang)}">${esc(b.nama_cabang)} (${esc(b.id_cabang)})</option>`
+      )).join('');
+      if (STATE.branches.some(b => b.id_cabang === prev)) {
+        branchSel.value = prev;
+      }
+    }
+
+    if (!Array.isArray(STATE.users) || STATE.users.length === 0) {
+      listEl.innerHTML = '<div style="padding:18px;text-align:center;color:var(--muted);font-size:var(--fs-xs);">Memuat daftar akun pengguna...</div>';
+      return;
+    }
+
+    const rolePillClass = {
+      admin: 'pill--bad',
+      manager: 'pill--warn',
+      owner: 'pill--good',
+      kasir: ''
+    };
+
+    listEl.innerHTML = STATE.users.map(u => {
+      const initials = extractInitials(u.nama_pengguna, 'U');
+      const canDelete = u.id_pengguna !== 'USR001' && u.id_pengguna !== STATE.user.id_pengguna;
+      const mustRotate = Boolean(u.must_change_password);
+      return `
+        <div class="ac-row" data-user-row="${esc(u.id_pengguna)}">
+          <div class="av av--sm">${esc(initials)}</div>
+          <div class="ac-row__who">
+            <b>${esc(u.nama_pengguna)}</b>
+            <small>@${esc(u.username)} · ${esc(u.id_pengguna)}${mustRotate ? ' · Wajib ganti sandi saat login' : ''}</small>
+          </div>
+          <div class="ac-row__acc">${esc(u.nama_cabang || u.id_cabang || 'CBG001')}</div>
+          <div class="ac-row__cat"><span class="pill ${rolePillClass[u.peran] || ''}">${esc((u.peran || 'kasir').toUpperCase())}</span></div>
+          <div class="ac-row__status">
+            ${mustRotate ? '<span class="pill pill--warn">Reset Aktif</span>' : '<span class="pill pill--good">Aktif</span>'}
+          </div>
+          <div class="ac-row__actions">
+            <button type="button" class="btn btn--sm" data-reset-user="${esc(u.id_pengguna)}" data-reset-username="${esc(u.username)}">Reset Sandi</button>
+            ${canDelete ? `<button type="button" class="btn btn--sm" data-delete-user="${esc(u.id_pengguna)}" data-delete-username="${esc(u.username)}" style="color:var(--bad);">Hapus</button>` : ''}
+          </div>
+        </div>
+      `;
+    }).join('');
+  }
+
+  async function loadAdminUsers() {
+    if (STATE.user.peran !== 'admin') {
+      renderAdminUsers();
+      return;
+    }
+    try {
+      const res = await fetch('/api/users');
+      if (redirectIfUnauthorized(res)) return;
+      if (!res.ok) return;
+      const payload = await res.json();
+      if (payload.success && Array.isArray(payload.data)) {
+        STATE.users = payload.data;
+        renderAdminUsers();
+      }
+    } catch (e) {
+      // Non-fatal
+    }
+  }
+
   async function loadSettings(signal) {
     try {
       const res = await fetch(`/api/settings?cabang=${encodeURIComponent(STATE.activeBranch)}`, { signal });
@@ -2120,6 +2264,7 @@
 
       setVal('set-cafe-name', settings.cafe_name);
       setVal('set-tax-rate', settings.tax_rate);
+      setVal('set-low-stock-threshold', settings.low_stock_threshold ?? '5');
       setVal('set-receipt-footer', settings.receipt_footer);
       setVal('set-branch-name', branchObj.nama_cabang || '');
       setVal('set-branch-phone', branchObj.no_telp || '');
@@ -2131,7 +2276,7 @@
       }
 
       // Apply RBAC field states cleanly
-      ['set-cafe-name', 'set-tax-rate', 'set-receipt-footer'].forEach(id => {
+      ['set-cafe-name', 'set-tax-rate', 'set-low-stock-threshold', 'set-receipt-footer'].forEach(id => {
         const el = document.getElementById(id);
         if (el) {
           el.disabled = !perms.can_edit_business;
@@ -2320,11 +2465,14 @@
       }
 
       if (canView('inventory') || STATE.user.peran === 'owner') {
+        const shouldFetchLogs = !background || STATE.currentView === 'inventory' || STATE.inventoryLogs.length === 0;
         const [stockRes, logRes] = await Promise.all([
           fetch(`/api/stock?cabang=${encodeURIComponent(targetBranch)}`, { signal }),
-          fetch(`/api/stock/logs?cabang=${encodeURIComponent(targetBranch)}&limit=100`, { signal })
+          shouldFetchLogs
+            ? fetch(`/api/stock/logs?cabang=${encodeURIComponent(targetBranch)}&limit=100`, { signal })
+            : Promise.resolve(null)
         ]);
-        if (redirectIfUnauthorized(stockRes) || redirectIfUnauthorized(logRes)) return;
+        if (redirectIfUnauthorized(stockRes) || (logRes && redirectIfUnauthorized(logRes))) return;
         if (mySeq !== syncSeq || targetBranch !== STATE.activeBranch) return;
 
         if (stockRes.ok) {
@@ -2344,7 +2492,7 @@
           }));
         }
 
-        if (logRes.ok) {
+        if (logRes && logRes.ok) {
           const logPayload = await logRes.json();
           STATE.inventoryLogs = logPayload.success && Array.isArray(logPayload.data) ? logPayload.data : [];
         }
@@ -2370,7 +2518,7 @@
           });
       }
 
-      if (canView('reports')) {
+      if (canView('reports') && (!background || STATE.currentView === 'reports' || !STATE.analytics)) {
         try {
           const analyticsData = await fetchAnalytics(targetBranch, signal);
           if (mySeq === syncSeq && targetBranch === STATE.activeBranch && analyticsData) {
@@ -2473,7 +2621,7 @@
         previewVal.textContent = `Stok tidak cukup (${nextStok} porsi)`;
         previewVal.style.color = 'var(--bad)';
       } else {
-        previewVal.textContent = `${currentStok} → ${nextStok} porsi (${diffStr})`;
+        previewVal.textContent = `${currentStok} ke ${nextStok} porsi (${diffStr})`;
         previewVal.style.color = nextStok <= 0 ? 'var(--bad)' : 'var(--good)';
       }
     }
@@ -2545,27 +2693,25 @@
     const activeMeta = getActiveBranchMeta();
     const subEl = document.getElementById('stock-opname-branch-sub');
     if (subEl) {
-      subEl.textContent = `Cabang Aktif: ${activeMeta.nama_cabang} (${STATE.activeBranch}) — Masukkan stok fisik aktual hasil perhitungan`;
+      subEl.textContent = `Cabang Aktif: ${activeMeta.nama_cabang} (${STATE.activeBranch}) · Masukkan stok fisik aktual hasil perhitungan`;
     }
 
     container.innerHTML = STATE.inventory.map(item => `
-      <div class="ac-row" style="padding:8px 6px;gap:8px;align-items:center;" data-opname-row="${esc(item.id)}">
-        <div class="ac-row__who" style="min-width:140px;">
+      <div class="opname-row" data-opname-row="${esc(item.id)}">
+        <div class="ac-row__who">
           <b>${esc(item.nama)}</b>
           <small>${esc(item.id)} · ${esc(item.kategori)}</small>
         </div>
         <div class="num" style="font-size:var(--fs-xs);color:var(--muted);">Sistem: <b>${esc(item.stok)}</b></div>
-        <div style="display:flex;align-items:center;gap:6px;">
+        <div class="opname-row__input-wrap">
           <label for="opname-in-${esc(item.id)}" style="font-size:var(--fs-2xs);color:var(--muted);">Fisik:</label>
-          <input type="number" id="opname-in-${esc(item.id)}" min="0" max="10000" value="${esc(item.stok)}"
-                 data-opname-input="${esc(item.id)}" data-opname-sys="${esc(item.stok)}"
-                 style="width:78px;min-height:36px;padding:5px 8px;border:1px solid var(--line-2);border-radius:6px;background:var(--bg);color:var(--ink);">
+          <input type="number" id="opname-in-${esc(item.id)}" class="opname-row__num" min="0" max="10000" value="${esc(item.stok)}"
+                 data-opname-input="${esc(item.id)}" data-opname-sys="${esc(item.stok)}">
         </div>
         <div><span class="pill pill--good" data-opname-badge="${esc(item.id)}">0 (Sesuai)</span></div>
-        <div style="flex:1;min-width:130px;">
+        <div class="opname-row__reason">
           <input type="text" aria-label="Catatan selisih ${esc(item.nama)}" placeholder="Catatan selisih (opsional)"
-                 data-opname-reason="${esc(item.id)}"
-                 style="width:100%;min-height:36px;padding:5px 8px;border:1px solid var(--line-2);border-radius:6px;background:var(--bg);color:var(--ink);font-size:var(--fs-2xs);">
+                 data-opname-reason="${esc(item.id)}">
         </div>
       </div>
     `).join('');
@@ -2790,21 +2936,61 @@
       e.currentTarget.setAttribute('aria-pressed', active ? 'true' : 'false');
     });
 
-    // Popovers
+    // Click anywhere inside .input wrapper to focus its child input
+    document.querySelectorAll('.input').forEach(wrapper => {
+      wrapper.addEventListener('click', (e) => {
+        if (e.target.tagName === 'INPUT') return;
+        const inner = wrapper.querySelector('input');
+        if (inner && !inner.disabled) inner.focus();
+      });
+    });
+
+    // Popovers (dynamically anchored next to their trigger button)
+    function positionPopover(pop, trigger) {
+      if (!pop || !trigger) return;
+      const rect = trigger.getBoundingClientRect();
+      const popWidth = Math.min(280, window.innerWidth - 24);
+      pop.style.width = `${popWidth}px`;
+
+      if (trigger.id === 'sidebar-user-btn') {
+        const left = Math.max(12, Math.min(rect.left, window.innerWidth - popWidth - 12));
+        const bottomGap = Math.max(12, window.innerHeight - rect.top + 8);
+        pop.style.left = `${Math.round(left)}px`;
+        pop.style.right = 'auto';
+        if (rect.top > 220) {
+          pop.style.bottom = `${Math.round(bottomGap)}px`;
+          pop.style.top = 'auto';
+        } else {
+          pop.style.top = `${Math.round(rect.bottom + 8)}px`;
+          pop.style.bottom = 'auto';
+        }
+      } else {
+        const right = Math.max(12, window.innerWidth - rect.right);
+        pop.style.top = `${Math.round(rect.bottom + 8)}px`;
+        pop.style.bottom = 'auto';
+        pop.style.right = `${Math.round(right)}px`;
+        pop.style.left = 'auto';
+      }
+    }
+
     document.getElementById('sidebar-user-btn')?.addEventListener('click', (e) => {
       e.stopPropagation();
+      const trigger = e.currentTarget;
       const pop = document.getElementById('user-popover');
       const isOpen = pop.classList.toggle('is-open');
-      e.currentTarget.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+      if (isOpen) positionPopover(pop, trigger);
+      trigger.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
       document.getElementById('notif-popover')?.classList.remove('is-open');
       document.getElementById('notif-btn')?.setAttribute('aria-expanded', 'false');
     });
 
     document.getElementById('notif-btn')?.addEventListener('click', (e) => {
       e.stopPropagation();
+      const trigger = e.currentTarget;
       const pop = document.getElementById('notif-popover');
       const isOpen = pop.classList.toggle('is-open');
-      e.currentTarget.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+      if (isOpen) positionPopover(pop, trigger);
+      trigger.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
       document.getElementById('user-popover')?.classList.remove('is-open');
       document.getElementById('sidebar-user-btn')?.setAttribute('aria-expanded', 'false');
     });
@@ -3109,7 +3295,7 @@
         isReplay = Boolean(payload.idempotent_replay);
       } catch (netErr) {
         // Retain STATE.pendingCheckout & STATE.cart so retry uses the same Idempotency-Key safely!
-        const netMsg = 'Koneksi terputus sebelum konfirmasi diterima. Keranjang tetap tersimpan — tekan tombol Bayar lagi untuk mengirim ulang tanpa risiko duplikasi.';
+        const netMsg = 'Koneksi terputus sebelum konfirmasi diterima. Keranjang tetap tersimpan: tekan tombol Bayar lagi untuk mengirim ulang tanpa risiko duplikasi.';
         setInlineAlert('pos-checkout-alert', netMsg, 'error');
         showToast('Gagal menghubungi server. Keranjang disimpan untuk kirim ulang aman.', 'error');
         return;
@@ -3546,7 +3732,7 @@
         }
         closeModal('stock-adjust-modal');
         await syncWithBackend({ background: false });
-        showToast(`Stok ${data.data.nama_menu} diperbarui (${data.data.stok_sebelum} → ${data.data.stok_baru} porsi).`, 'success');
+        showToast(`Stok ${data.data.nama_menu} diperbarui (${data.data.stok_sebelum} ke ${data.data.stok_baru} porsi).`, 'success');
       } catch (err) {
         setInlineAlert('adj-modal-error', 'Gagal menghubungi server: ' + err.message, 'error');
         showToast('Gagal menyimpan perubahan stok: ' + err.message, 'error');
@@ -3738,6 +3924,9 @@
           return;
         }
         document.getElementById('password-change-form').reset();
+        STATE.user.must_change_password = false;
+        localStorage.setItem('nomcherry_session', JSON.stringify(STATE.user));
+        syncMustChangePasswordUi();
         setInlineAlert('pwd-form-alert', 'Kata sandi berhasil diperbarui. Sesi di perangkat lain telah dicabut.', 'good');
         showToast('Kata sandi berhasil diperbarui.', 'success');
       } catch (err) {
@@ -3745,6 +3934,135 @@
         showToast('Gagal memperbarui kata sandi: ' + err.message, 'error');
       } finally {
         if (btn) btn.disabled = false;
+      }
+    });
+
+    // Admin User Account Management (Create, Reset Password, Delete)
+    document.getElementById('open-create-user-btn')?.addEventListener('click', (e) => {
+      if (STATE.user.peran !== 'admin') return;
+      setInlineAlert('user-create-error', '');
+      document.getElementById('user-create-form')?.reset();
+      const branchSel = document.getElementById('new-user-branch');
+      if (branchSel) branchSel.value = STATE.activeBranch;
+      openModal('user-create-modal', e.currentTarget);
+    });
+    document.getElementById('close-user-create-btn')?.addEventListener('click', () => closeModal('user-create-modal'));
+    document.getElementById('cancel-user-create-btn')?.addEventListener('click', () => closeModal('user-create-modal'));
+
+    document.getElementById('user-create-form')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      setInlineAlert('user-create-error', '');
+      const nama_pengguna = document.getElementById('new-user-fullname').value.trim();
+      const username = document.getElementById('new-user-username').value.trim();
+      const peran = document.getElementById('new-user-role').value;
+      const id_cabang = document.getElementById('new-user-branch').value;
+      const kata_sandi = document.getElementById('new-user-password').value;
+
+      const submitBtn = document.getElementById('submit-user-create-btn');
+      if (submitBtn) submitBtn.disabled = true;
+      try {
+        const res = await fetch('/api/users', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ nama_pengguna, username, peran, id_cabang, kata_sandi })
+        });
+        if (redirectIfUnauthorized(res)) return;
+        const data = await res.json();
+        if (!res.ok || !data.success) {
+          const msg = data.message || 'Gagal membuat akun pengguna.';
+          setInlineAlert('user-create-error', msg, 'error');
+          showToast(msg, 'error');
+          return;
+        }
+        closeModal('user-create-modal');
+        await loadAdminUsers();
+        showToast(`Akun @${username} (${peran.toUpperCase()}) berhasil dibuat.`, 'success');
+      } catch (err) {
+        setInlineAlert('user-create-error', 'Gagal menghubungi server: ' + err.message, 'error');
+      } finally {
+        if (submitBtn) submitBtn.disabled = false;
+      }
+    });
+
+    document.getElementById('close-user-reset-btn')?.addEventListener('click', () => closeModal('user-reset-pwd-modal'));
+    document.getElementById('cancel-user-reset-btn')?.addEventListener('click', () => closeModal('user-reset-pwd-modal'));
+
+    document.getElementById('admin-users-list')?.addEventListener('click', async (e) => {
+      const resetBtn = e.target.closest('[data-reset-user]');
+      if (resetBtn) {
+        const userId = resetBtn.dataset.resetUser;
+        const uname = resetBtn.dataset.resetUsername || userId;
+        setInlineAlert('user-reset-error', '');
+        document.getElementById('user-reset-pwd-form')?.reset();
+        document.getElementById('reset-target-user-id').value = userId;
+        document.getElementById('reset-target-user-label').textContent = `@${uname} (${userId})`;
+        openModal('user-reset-pwd-modal', resetBtn);
+        return;
+      }
+
+      const delBtn = e.target.closest('[data-delete-user]');
+      if (delBtn) {
+        const userId = delBtn.dataset.deleteUser;
+        const uname = delBtn.dataset.deleteUsername || userId;
+        const confirmed = await openConfirmDialog({
+          title: 'Hapus Akun Pengguna?',
+          message: `Hapus akun @${uname} (${userId}) secara permanen? Akun yang telah memiliki riwayat transaksi akan dilindungi oleh sistem.`,
+          confirmLabel: 'Ya, Hapus Akun',
+          cancelLabel: 'Batal',
+          triggerEl: delBtn
+        });
+        if (!confirmed) return;
+
+        try {
+          const res = await fetch(`/api/users/${encodeURIComponent(userId)}`, { method: 'DELETE' });
+          if (redirectIfUnauthorized(res)) return;
+          const data = await res.json();
+          if (!res.ok || !data.success) {
+            showToast(data.message || 'Gagal menghapus akun pengguna.', 'error');
+            return;
+          }
+          await loadAdminUsers();
+          showToast(`Akun @${uname} berhasil dihapus.`, 'success');
+        } catch (err) {
+          showToast('Gagal menghapus akun: ' + err.message, 'error');
+        }
+      }
+    });
+
+    document.getElementById('user-reset-pwd-form')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      setInlineAlert('user-reset-error', '');
+      const userId = document.getElementById('reset-target-user-id').value;
+      const kata_sandi_baru = document.getElementById('reset-new-password').value;
+
+      if (!kata_sandi_baru || kata_sandi_baru.length < 8) {
+        setInlineAlert('user-reset-error', 'Kata sandi baru minimal 8 karakter.', 'error');
+        return;
+      }
+
+      const submitBtn = document.getElementById('submit-user-reset-btn');
+      if (submitBtn) submitBtn.disabled = true;
+      try {
+        const res = await fetch(`/api/users/${encodeURIComponent(userId)}/reset-password`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ kata_sandi_baru })
+        });
+        if (redirectIfUnauthorized(res)) return;
+        const data = await res.json();
+        if (!res.ok || !data.success) {
+          const msg = data.message || 'Gagal mereset kata sandi.';
+          setInlineAlert('user-reset-error', msg, 'error');
+          showToast(msg, 'error');
+          return;
+        }
+        closeModal('user-reset-pwd-modal');
+        await loadAdminUsers();
+        showToast(data.message || 'Kata sandi berhasil direset.', 'success');
+      } catch (err) {
+        setInlineAlert('user-reset-error', 'Gagal menghubungi server: ' + err.message, 'error');
+      } finally {
+        if (submitBtn) submitBtn.disabled = false;
       }
     });
 
@@ -3756,14 +4074,21 @@
         return;
       }
 
+      const lowStockEl = document.getElementById('set-low-stock-threshold');
       const payload = {
         cafe_name: document.getElementById('set-cafe-name').value.trim(),
         tax_rate: Number(document.getElementById('set-tax-rate').value),
+        low_stock_threshold: lowStockEl ? Number(lowStockEl.value) : 5,
         receipt_footer: document.getElementById('set-receipt-footer').value.trim()
       };
 
       if (!Number.isFinite(payload.tax_rate) || payload.tax_rate < 0 || payload.tax_rate > 25) {
         showToast('Tarif pajak harus bernilai antara 0% hingga 25%.', 'error');
+        return;
+      }
+
+      if (!Number.isInteger(payload.low_stock_threshold) || payload.low_stock_threshold < 0 || payload.low_stock_threshold > 1000) {
+        showToast('Batas default stok menipis harus berupa angka bulat 0–1000.', 'error');
         return;
       }
 
@@ -3854,7 +4179,8 @@
      11. BOOTSTRAP APPLICATION
      ============================================================ */
   const savedTheme = localStorage.getItem('nomcherry_theme');
-  applyTheme(savedTheme === 'dark' ? 'dark' : 'light');
+  const preferredDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+  applyTheme(savedTheme === 'dark' || savedTheme === 'light' ? savedTheme : (preferredDark ? 'dark' : 'light'));
 
   (async function boot() {
     const sessionUser = await ensureSession();
@@ -3866,13 +4192,21 @@
     renderHeaderAndSessionUi();
     bindEvents();
 
-    // Support initial URL hash navigation if permitted
-    const initialHash = (window.location.hash || '').replace('#', '').trim();
-    if (initialHash && canView(initialHash)) {
-      switchView(initialHash);
+    if (STATE.user.must_change_password) {
+      switchView('settings');
+      requestAnimationFrame(() => document.getElementById('pwd-current')?.focus());
+    } else {
+      // Support initial URL hash navigation if permitted
+      const initialHash = (window.location.hash || '').replace('#', '').trim();
+      if (initialHash && canView(initialHash)) {
+        switchView(initialHash);
+      }
     }
 
-    await loadSettings();
+    await Promise.all([
+      loadSettings(),
+      loadAdminUsers()
+    ]);
     await syncWithBackend({ background: false });
     scheduleBackgroundPoll();
   })();

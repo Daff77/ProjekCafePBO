@@ -3,11 +3,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>NomCherry Café — Point of Sale &amp; Manajemen Kafe</title>
+  <title>NomCherry Café · Point of Sale &amp; Manajemen Kafe</title>
   <link rel="icon" type="image/png" href="assets/logo.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Urbanist:ital,wght@0,400;0,500;0,600;0,700;0,800;1,400;1,600&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Urbanist:ital,wght@0,400;0,500;0,600;0,700;1,400&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="css/cofra-theme.css">
 </head>
 <body>
@@ -211,13 +211,13 @@
               <svg class="area__svg" viewBox="0 0 640 170" preserveAspectRatio="none" aria-hidden="true">
                 <defs>
                   <linearGradient id="areaGrad" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stop-color="var(--accent)" stop-opacity="0.26"></stop>
+                    <stop offset="0%" stop-color="var(--accent)" stop-opacity="0.08"></stop>
                     <stop offset="100%" stop-color="var(--accent)" stop-opacity="0"></stop>
                   </linearGradient>
                 </defs>
                 <path id="ov-area-fill" d="M0,166 L640,166 L640,170 L0,170 Z" fill="url(#areaGrad)"></path>
-                <path id="ov-area-line" d="M0,166 L640,166" fill="none" stroke="var(--accent)" stroke-width="2.5" stroke-linecap="round"></path>
-                <circle id="ov-area-dot" cx="640" cy="166" r="4.5" fill="var(--card)" stroke="var(--accent)" stroke-width="2.5"></circle>
+                <path id="ov-area-line" d="M0,166 L640,166" fill="none" stroke="var(--accent)" stroke-width="1.8" stroke-linecap="round"></path>
+                <circle id="ov-area-dot" cx="640" cy="166" r="3.5" fill="var(--card)" stroke="var(--accent)" stroke-width="2"></circle>
               </svg>
               <div class="area__empty" id="ov-chart-empty">Memuat data grafik penjualan...</div>
               <div class="area__x" id="ov-area-x"></div>
@@ -238,7 +238,7 @@
               </div>
               <div class="ov-acc">
                 <div class="ov-acc__top"><span>Rata-rata Struk (AOV)</span><span class="delta delta--flat">Aktual</span></div>
-                <div class="ov-acc__val num priv" id="ov-kpi-aov">—</div>
+                <div class="ov-acc__val num priv" id="ov-kpi-aov">-</div>
                 <div class="ov-acc__meta" id="ov-kpi-aov-meta">0 item per transaksi</div>
               </div>
               <div class="ov-acc">
@@ -256,7 +256,7 @@
                 <h2>Metode Pembayaran Kasir</h2>
                 <p id="cstack-sub">Rekap sesuai cabang &amp; periode terpilih</p>
               </div>
-              <a class="chead__link" href="#reports" data-goto-view="reports">Laporan →</a>
+              <a class="chead__link" href="#reports" data-goto-view="reports">Laporan</a>
             </div>
 
             <div class="cstack">
@@ -299,7 +299,7 @@
                     <div class="paydeck__row">
                       <div class="paydeck__bal">
                         <small id="ov-cash-label">Penerimaan Tunai (Hari Ini)</small>
-                        <strong class="priv" id="ov-cash-val">—</strong>
+                        <strong class="priv" id="ov-cash-val">-</strong>
                       </div>
                       <div class="paydeck__exp">
                         <small>Porsi Tunai</small>
@@ -364,14 +364,14 @@
             </div>
           </article>
 
-          <!-- Cofra Jars: Persediaan Stok Prioritas Cabang (7 cols) -->
+          <!-- Persediaan Stok Prioritas Cabang (7 cols) -->
           <article class="card ov-jars">
             <div class="chead">
               <div>
                 <h2>Pemantauan Stok Prioritas Cabang</h2>
                 <p>5 item dengan sisa porsi terendah di cabang aktif</p>
               </div>
-              <a class="chead__link" href="#inventory" data-goto-view="inventory" id="ov-goto-inv-link">Kelola Stok →</a>
+              <a class="chead__link" href="#inventory" data-goto-view="inventory" id="ov-goto-inv-link">Kelola Stok</a>
             </div>
             <div class="jars" id="ov-jars-container"></div>
           </article>
@@ -384,7 +384,7 @@
                 <p id="ov-safe-sub">Dihitung dari nilai historis tersimpan per struk</p>
               </div>
               <span class="ov-safe__ico" aria-hidden="true">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"></path></svg>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"></path></svg>
               </span>
             </div>
 
@@ -400,19 +400,19 @@
             </dl>
           </article>
 
-          <!-- Recent Transactions (6 cols) -->
+          <!-- Recent Transactions (7 cols) -->
           <article class="card ov-recent">
             <div class="chead">
               <div>
                 <h2>Transaksi Struk Terkini</h2>
-                <p>Klik baris transaksi untuk melihat atau mencetak ulang struk thermal</p>
+                <p>Pilih baris transaksi untuk melihat atau mencetak ulang struk thermal</p>
               </div>
-              <a class="chead__link" href="#orders" data-goto-view="orders">Semua Struk →</a>
+              <a class="chead__link" href="#orders" data-goto-view="orders">Semua Struk</a>
             </div>
             <div class="txlist" id="ov-recent-tx-list"></div>
           </article>
 
-          <!-- Active Kitchen Queue (3 cols) -->
+          <!-- Active Kitchen Queue (5 cols) -->
           <article class="card ov-up">
             <div class="chead">
               <div>
@@ -424,13 +424,10 @@
             <div class="uplist" id="ov-kitchen-queue"></div>
           </article>
 
-          <!-- Loyalty Module Status (3 cols) -->
+          <!-- Loyalty Module Compact Footnote Strip (12 cols) -->
           <article class="card ov-people">
-            <div class="chead">
-              <div>
-                <h2>Member Loyalitas</h2>
-                <p>Status modul keanggotaan</p>
-              </div>
+            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+              <strong style="font-size:var(--fs-xs);font-weight:600;">Member Loyalitas</strong>
               <span class="pill pill--warn">Belum Aktif</span>
             </div>
             <div class="people" id="ov-members-preview"></div>
@@ -447,13 +444,13 @@
             <h1 class="phead__title">Kasir Point of Sale (POS)</h1>
             <p class="phead__sub" id="pos-branch-sub">Katalog dan ketersediaan porsi mengikuti cabang aktif</p>
           </div>
-          <div class="phead__right">
-            <div class="input">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
-              <input type="search" id="pos-search-input" aria-label="Cari menu di POS" placeholder="Cari kopi, matcha, croissant...">
-            </div>
-            <button class="btn" type="button" id="toggle-photo-btn">Sembunyikan Foto</button>
-          </div>
+      <div class="phead__right">
+        <div class="input">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+          <input type="search" id="pos-search-input" aria-label="Cari menu di POS" placeholder="Cari menu POS...">
+        </div>
+        <button class="btn" type="button" id="toggle-photo-btn">Sembunyikan Foto</button>
+      </div>
         </div>
 
         <div class="pos-layout">
@@ -519,8 +516,8 @@
 
             <div class="cart-summary">
               <div class="summary-row"><span>Subtotal (<span id="cart-qty-count">0</span> item)</span><span id="cart-subtotal-val">Rp 0</span></div>
-              <div class="summary-row"><span>Potongan Promo</span><span id="cart-discount-val">—</span></div>
-              <div class="summary-row"><span id="cart-tax-label">Pajak Restoran PB1 (10%)</span><span id="cart-tax-val">—</span></div>
+              <div class="summary-row"><span>Potongan Promo</span><span id="cart-discount-val">-</span></div>
+              <div class="summary-row"><span id="cart-tax-label">Pajak Restoran PB1 (10%)</span><span id="cart-tax-val">-</span></div>
               <div class="summary-row is-total"><span>Total Tagihan</span><span id="cart-total-val">Rp 0</span></div>
             </div>
 
@@ -537,7 +534,7 @@
               <div class="pay-method-box">
                 <div class="summary-row" style="margin-bottom:4px;">
                   <span style="font-size:var(--fs-2xs);color:var(--muted);">Nominal Tagihan QRIS</span>
-                  <strong id="qris-bill-val" style="color:var(--accent);">Belum ada item</strong>
+                  <strong id="qris-bill-val" style="color:var(--ink);">Belum ada item</strong>
                 </div>
                 <label for="qris-confirm-check" style="display:flex;align-items:flex-start;gap:8px;cursor:pointer;font-size:var(--fs-xs);margin-top:6px;">
                   <input type="checkbox" id="qris-confirm-check" style="width:18px;height:18px;margin-top:1px;accent-color:var(--accent);flex:none;">
@@ -556,7 +553,7 @@
               </div>
               <div class="summary-row" style="margin-top:4px;">
                 <span>Kembalian Tunai:</span>
-                <strong id="cart-change-val" style="color:var(--good)">—</strong>
+                <strong id="cart-change-val" style="color:var(--good)">-</strong>
               </div>
             </div>
 
@@ -601,7 +598,7 @@
           </div>
           <div class="phead__right">
             <button class="btn" type="button" id="orders-refresh-btn">Segarkan Data</button>
-            <button class="btn btn--primary" type="button" data-goto-view="pos">+ Pesanan Baru</button>
+            <button class="btn btn--primary" type="button" data-goto-view="pos">Pesanan Baru</button>
           </div>
         </div>
 
@@ -657,8 +654,8 @@
           <div class="pagination-bar" id="orders-pagination">
             <span class="pagination-bar__info" id="orders-page-info">Halaman 1 dari 1</span>
             <div class="pagination-bar__btns">
-              <button type="button" class="btn btn--sm" id="orders-prev-page" disabled>← Sebelumnya</button>
-              <button type="button" class="btn btn--sm" id="orders-next-page" disabled>Berikutnya →</button>
+              <button type="button" class="btn btn--sm" id="orders-prev-page" disabled>Sebelumnya</button>
+              <button type="button" class="btn btn--sm" id="orders-next-page" disabled>Berikutnya</button>
             </div>
           </div>
         </article>
@@ -826,7 +823,7 @@
 
         <div class="kpis">
           <div class="kpi kpi--1">
-            <div class="kpi__label"><span>Total Pendapatan Kotor (Gross)</span><span id="rep-kpi-tx-badge">0 Struk</span></div>
+            <div class="kpi__label"><span>Pendapatan Kotor (Gross)</span><span id="rep-kpi-tx-badge">0 Struk</span></div>
             <div class="kpi__val priv" id="rep-kpi-month">Rp 0</div>
             <div class="kpi__foot"><span id="rep-kpi-tx-foot">Termasuk pajak tersimpan</span><span id="rep-kpi-branch-foot">Cabang Aktif</span></div>
           </div>
@@ -841,7 +838,7 @@
             <div class="kpi__foot"><span id="rep-kpi-items-foot">Akumulasi detail pesanan</span><span>Tercatat</span></div>
           </div>
           <div class="kpi kpi--plain">
-            <div class="kpi__label"><span>Akumulasi Pajak PB1 Tersimpan</span><span class="delta delta--flat">Historis</span></div>
+            <div class="kpi__label"><span>Pajak PB1 Tersimpan</span><span class="delta delta--flat">Historis</span></div>
             <div class="kpi__val priv" id="rep-kpi-tax">Rp 0</div>
             <div class="kpi__foot"><span>Snapshot per transaksi</span><span>Tidak berubah saat tarif diganti</span></div>
           </div>
@@ -925,13 +922,15 @@
           </div>
         </div>
 
+        <div class="inline-alert inline-alert--warn" id="must-change-pwd-banner" role="alert" style="display:none;"></div>
+
         <div class="st-grid">
-          <div style="display:flex;flex-direction:column;gap:16px;">
+          <div class="st-side">
             <article class="card st-me">
               <div class="av av--xl" id="st-avatar">NC</div>
               <h2 id="st-name">-</h2>
               <p id="st-role">-</p>
-              <span class="pill pill--good">Sesi Terautentikasi</span>
+              <span class="pill pill--good" id="st-session-pill">Sesi Terautentikasi</span>
               <div class="st-me__stats">
                 <div><b class="num" id="st-stat-branch">CBG001</b><small>Cabang Aktif</small></div>
                 <div><b class="num" id="st-stat-printer">80mm</b><small>Kertas Lokal</small></div>
@@ -970,7 +969,7 @@
             <article class="card">
               <div class="chead">
                 <div>
-                  <h2>Keamanan Akun — Ubah Kata Sandi</h2>
+                  <h2>Keamanan Akun: Ubah Kata Sandi</h2>
                   <p>Mengganti kata sandi akan mencabut sesi aktif di perangkat lain</p>
                 </div>
               </div>
@@ -979,71 +978,92 @@
                   <label for="pwd-current">Kata Sandi Saat Ini</label>
                   <input type="password" id="pwd-current" autocomplete="current-password" required placeholder="Masukkan kata sandi saat ini">
                 </div>
-                <div class="field">
+                <div class="field field--full">
                   <label for="pwd-new">Kata Sandi Baru (Min. 8 Karakter)</label>
                   <input type="password" id="pwd-new" autocomplete="new-password" minlength="8" required placeholder="Minimal 8 karakter">
                 </div>
-                <div class="field">
+                <div class="field field--full">
                   <label for="pwd-confirm">Konfirmasi Kata Sandi Baru</label>
                   <input type="password" id="pwd-confirm" autocomplete="new-password" minlength="8" required placeholder="Ulangi kata sandi baru">
                 </div>
                 <div class="field field--full" id="pwd-form-alert" role="alert" style="display:none;"></div>
                 <div class="field field--full" style="display:flex;justify-content:flex-end;">
-                  <button type="submit" class="btn btn--primary" id="submit-pwd-btn">Perbarui Kata Sandi</button>
+                  <button type="submit" class="btn btn--primary" id="submit-pwd-btn" style="width:100%;">Perbarui Kata Sandi</button>
                 </div>
               </form>
             </article>
           </div>
 
-          <!-- Business & Branch Operational Settings (Role-Gated) -->
-          <article class="card">
-            <div class="chead">
-              <div>
-                <h2>Konfigurasi Bisnis &amp; Identitas Cabang</h2>
-                <p>Perubahan hanya berlaku untuk transaksi baru; struk historis tetap menggunakan snapshot saat transaksi terjadi</p>
-              </div>
-              <span class="pill" id="settings-access-pill">Memeriksa Akses</span>
-            </div>
-
-            <div class="inline-alert inline-alert--info" id="settings-perm-banner" role="status"></div>
-
-            <form class="formgrid" id="settings-form">
-              <div class="field field--full">
-                <label for="set-cafe-name">Nama Brand Kafe (Header Struk Global)</label>
-                <input type="text" id="set-cafe-name" value="NomCherry Café &amp; Roastery" maxlength="250">
-              </div>
-              <div class="field">
-                <label for="set-tax-rate">Tarif Pajak Restoran PB1 Baru (%)</label>
-                <input type="number" id="set-tax-rate" value="10" min="0" max="25" step="0.5">
-              </div>
-              <div class="field">
-                <label for="set-receipt-footer">Pesan Footer Struk Global</label>
-                <input type="text" id="set-receipt-footer" value="Terima kasih telah menikmati kopi &amp; hidangan NomCherry!" maxlength="250">
+          <!-- Business & Branch Operational Settings + Admin User Management -->
+          <div class="st-main">
+            <article class="card">
+              <div class="chead">
+                <div>
+                  <h2>Konfigurasi Bisnis &amp; Identitas Cabang</h2>
+                  <p>Perubahan hanya berlaku untuk transaksi baru; struk historis tetap menggunakan snapshot saat transaksi terjadi</p>
+                </div>
+                <span class="pill" id="settings-access-pill">Memeriksa Akses</span>
               </div>
 
-              <div class="field field--full" style="padding-top:10px;border-top:1px solid var(--line);">
-                <strong style="font-size:var(--fs-sm);" id="settings-branch-section-title">Identitas Cabang Aktif (CBG001)</strong>
-                <small style="color:var(--muted);font-size:var(--fs-2xs);">Nama, alamat, dan telepon cabang dicetak spesifik sesuai cabang tempat pesanan dibuat (Hanya Admin yang dapat mengedit).</small>
-              </div>
+              <div class="inline-alert inline-alert--info" id="settings-perm-banner" role="status"></div>
 
-              <div class="field">
-                <label for="set-branch-name">Nama Cabang</label>
-                <input type="text" id="set-branch-name" value="" maxlength="150">
-              </div>
-              <div class="field">
-                <label for="set-branch-phone">Nomor Telepon Cabang</label>
-                <input type="text" id="set-branch-phone" value="" maxlength="60">
-              </div>
-              <div class="field field--full">
-                <label for="set-branch-addr">Alamat Lengkap Cabang</label>
-                <input type="text" id="set-branch-addr" value="" maxlength="250">
-              </div>
+              <form class="formgrid" id="settings-form">
+                <div class="field field--full">
+                  <label for="set-cafe-name">Nama Brand Kafe (Header Struk Global)</label>
+                  <input type="text" id="set-cafe-name" value="NomCherry Café &amp; Roastery" maxlength="250">
+                </div>
+                <div class="field">
+                  <label for="set-tax-rate">Tarif Pajak Restoran PB1 Baru (%)</label>
+                  <input type="number" id="set-tax-rate" value="10" min="0" max="25" step="0.5">
+                </div>
+                <div class="field">
+                  <label for="set-low-stock-threshold">Batas Default Stok Menipis (Porsi)</label>
+                  <input type="number" id="set-low-stock-threshold" value="5" min="0" max="1000" step="1">
+                </div>
+                <div class="field field--full">
+                  <label for="set-receipt-footer">Pesan Footer Struk Global</label>
+                  <input type="text" id="set-receipt-footer" value="Terima kasih telah menikmati kopi &amp; hidangan NomCherry!" maxlength="250">
+                </div>
 
-              <div class="field field--full" id="settings-submit-row" style="display:flex;flex-direction:row;justify-content:flex-end;gap:8px;margin-top:6px;">
-                <button type="submit" class="btn btn--primary" id="save-settings-btn">Simpan Konfigurasi</button>
+                <div class="field field--full" style="padding-top:10px;border-top:1px solid var(--line);">
+                  <strong style="font-size:var(--fs-sm);" id="settings-branch-section-title">Identitas Cabang Aktif (CBG001)</strong>
+                  <small style="color:var(--muted);font-size:var(--fs-2xs);">Nama, alamat, dan telepon cabang dicetak spesifik sesuai cabang tempat pesanan dibuat (Hanya Admin yang dapat mengedit).</small>
+                </div>
+
+                <div class="field">
+                  <label for="set-branch-name">Nama Cabang</label>
+                  <input type="text" id="set-branch-name" value="" maxlength="150">
+                </div>
+                <div class="field">
+                  <label for="set-branch-phone">Nomor Telepon Cabang</label>
+                  <input type="text" id="set-branch-phone" value="" maxlength="60">
+                </div>
+                <div class="field field--full">
+                  <label for="set-branch-addr">Alamat Lengkap Cabang</label>
+                  <input type="text" id="set-branch-addr" value="" maxlength="250">
+                </div>
+
+                <div class="field field--full" id="settings-submit-row" style="display:flex;flex-direction:row;justify-content:flex-end;gap:8px;margin-top:6px;">
+                  <button type="submit" class="btn btn--primary" id="save-settings-btn">Simpan Konfigurasi</button>
+                </div>
+              </form>
+            </article>
+
+            <!-- Admin-Only User Account Management -->
+            <article class="card" id="admin-users-card" style="display:none;">
+              <div class="chead">
+                <div>
+                  <h2>Manajemen Akun Pengguna</h2>
+                  <p>Kelola akun staf operasional, penugasan cabang, dan reset kata sandi (khusus Admin)</p>
+                </div>
+                <button type="button" class="btn btn--primary btn--sm" id="open-create-user-btn">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>
+                  <span>Tambah Akun</span>
+                </button>
               </div>
-            </form>
-          </article>
+              <div id="admin-users-list"></div>
+            </article>
+          </div>
         </div>
       </section>
 
@@ -1071,6 +1091,10 @@
     <button type="button" data-view="reports">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"></path></svg>
       <span>Laporan</span>
+    </button>
+    <button type="button" data-view="settings">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"></path></svg>
+      <span>Akun</span>
     </button>
   </nav>
 
@@ -1283,7 +1307,7 @@
   <div class="modal-box" style="max-width:740px;">
     <div class="chead">
       <div>
-        <h2 id="stock-opname-modal-title">Stock Opname — Pencocokan Stok Fisik</h2>
+        <h2 id="stock-opname-modal-title">Stock Opname: Pencocokan Stok Fisik</h2>
         <p id="stock-opname-branch-sub">Masukkan hasil hitung fisik aktual untuk menyesuaikan stok sistem dan mencatat selisih</p>
       </div>
       <button type="button" class="ibtn" id="close-opname-modal-btn" aria-label="Tutup Dialog Stock Opname">
@@ -1371,6 +1395,95 @@
       <button type="button" class="btn" id="confirm-cancel-btn">Batal</button>
       <button type="button" class="btn btn--primary" id="confirm-accept-btn">Lanjutkan</button>
     </div>
+  </div>
+</div>
+
+<!-- ============================================================
+     MODAL 7: CREATE STAFF USER (ADMIN ONLY)
+     ============================================================ -->
+<div class="modal-backdrop" id="user-create-modal" role="dialog" aria-modal="true" aria-labelledby="user-create-modal-title">
+  <div class="modal-box">
+    <div class="chead">
+      <div>
+        <h2 id="user-create-modal-title">Tambah Akun Staf Baru</h2>
+        <p>Kata sandi disimpan menggunakan hash scrypt yang aman</p>
+      </div>
+      <button type="button" class="ibtn" id="close-user-create-btn" aria-label="Tutup Dialog Tambah Akun">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"></path></svg>
+      </button>
+    </div>
+
+    <form class="formgrid" id="user-create-form">
+      <div class="field field--full">
+        <label for="new-user-fullname">Nama Lengkap</label>
+        <input type="text" id="new-user-fullname" required maxlength="100" placeholder="Contoh: Rina Sari (Kasir)">
+      </div>
+      <div class="field">
+        <label for="new-user-username">Username Login</label>
+        <input type="text" id="new-user-username" required minlength="3" maxlength="40" pattern="[a-zA-Z0-9_.\-]+" placeholder="Contoh: rina_kasir">
+      </div>
+      <div class="field">
+        <label for="new-user-role">Peran Akses</label>
+        <select id="new-user-role" required>
+          <option value="kasir">Kasir</option>
+          <option value="manager">Manager</option>
+          <option value="owner">Owner</option>
+          <option value="admin">Admin</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="new-user-branch">Cabang Penugasan</label>
+        <select id="new-user-branch" required>
+          <option value="CBG001">NomCherry Pusat (CBG001)</option>
+          <option value="CBG002">NomCherry Cabang Timur (CBG002)</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="new-user-password">Kata Sandi Awal (Min. 8 Karakter)</label>
+        <input type="password" id="new-user-password" required minlength="8" autocomplete="new-password" placeholder="Minimal 8 karakter">
+      </div>
+      <div class="field field--full inline-alert inline-alert--error" id="user-create-error" role="alert" style="display:none;"></div>
+      <div class="field field--full" style="display:flex;justify-content:flex-end;gap:8px;margin-top:4px;">
+        <button type="button" class="btn" id="cancel-user-create-btn">Batal</button>
+        <button type="submit" class="btn btn--primary" id="submit-user-create-btn">Simpan Akun</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- ============================================================
+     MODAL 8: RESET USER PASSWORD (ADMIN ONLY)
+     ============================================================ -->
+<div class="modal-backdrop" id="user-reset-pwd-modal" role="dialog" aria-modal="true" aria-labelledby="user-reset-modal-title">
+  <div class="modal-box" style="max-width:430px;">
+    <div class="chead">
+      <div>
+        <h2 id="user-reset-modal-title">Reset Kata Sandi Pengguna</h2>
+        <p id="user-reset-modal-sub">Seluruh sesi aktif pengguna ini akan dicabut dan pengguna wajib mengganti kata sandi saat login berikutnya</p>
+      </div>
+      <button type="button" class="ibtn" id="close-user-reset-btn" aria-label="Tutup Dialog Reset Sandi">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"></path></svg>
+      </button>
+    </div>
+
+    <form class="formgrid" id="user-reset-pwd-form">
+      <input type="hidden" id="reset-target-user-id">
+      <div class="field field--full">
+        <div class="info-strip">
+          <span>Target Akun:</span>
+          <strong id="reset-target-user-label">-</strong>
+        </div>
+      </div>
+      <div class="field field--full">
+        <label for="reset-new-password">Kata Sandi Sementara Baru (Min. 8 Karakter)</label>
+        <input type="password" id="reset-new-password" required minlength="8" autocomplete="new-password" placeholder="Masukkan minimal 8 karakter">
+      </div>
+      <div class="field field--full inline-alert inline-alert--error" id="user-reset-error" role="alert" style="display:none;"></div>
+      <div class="field field--full" style="display:flex;justify-content:flex-end;gap:8px;margin-top:4px;">
+        <button type="button" class="btn" id="cancel-user-reset-btn">Batal</button>
+        <button type="submit" class="btn btn--primary" id="submit-user-reset-btn">Terapkan Reset Sandi</button>
+      </div>
+    </form>
   </div>
 </div>
 

@@ -32,11 +32,12 @@ Satu-satunya sumber kode aktif yang berada di bawah kontrol versi Git adalah:
 - **Idempotency Server-Side**: setiap checkout dilindungi header `Idempotency-Key` dan tabel `order_idempotency` di dalam transaksi `BEGIN IMMEDIATE`, mencegah pesanan/pembayaran/pemotongan stok ganda saat jaringan melambat atau klik berulang.
 - **Adaptasi Mobile & Tablet**: dilengkapi bilah ringkasan keranjang bawah (`#mobile-cart-bar`) dan *bottom sheet* keranjang interaktif pada layar `< 1024px`.
 
-### 2. Multi-Cabang & Kontrol Akses Berbasis Peran (RBAC)
+### 2. Multi-Cabang, Manajemen Akun & Kontrol Akses Berbasis Peran (RBAC)
 - Mendukung peran **Admin**, **Manager**, **Owner**, dan **Kasir**.
 - Pemilih cabang aktif (`#branch-selector`) mengisolasi stok, pesanan, antrean dapur, dan laporan untuk `CBG001` (Surabaya Pusat) maupun `CBG002` (Surabaya Timur).
-- Kasir dikunci secara ketat ke cabang tugasnya baik di antarmuka maupun di seluruh endpoint API (`403 Forbidden` bila mengakses cabang lain).
-- Pengaturan dipisahkan sesuai wewenang: semua peran dapat mengatur preferensi tampilan/ukuran kertas lokal dan mengganti kata sandi sendiri; konfigurasi bisnis global khusus `Admin`/`Manager`; identitas nama/alamat/telepon cabang khusus `Admin`.
+- Kasir dikunci secara ketat ke cabang tugasnya baik di antarmuka maupun di seluruh endpoint API (`403 Forbidden` bila mengakses cabang lain, serta tidak mengekspos perbandingan omzet cabang lain).
+- **Manajemen Akun Pengguna (Admin)** tersedia langsung di halaman **Pengaturan** (`#admin-users-card`): pembuatan akun staf ber-hash `scrypt`, penugasan cabang, penghapusan aman dengan proteksi Admin terakhir, serta fitur **Reset Kata Sandi** yang mencabut sesi lama dan mewajibkan rotasi kata sandi baru (`must_change_password`) saat pengguna masuk kembali.
+- Pengaturan dipisahkan sesuai wewenang dan disimpan secara **atomik**: semua peran dapat mengatur preferensi tampilan/ukuran kertas lokal dan mengganti kata sandi sendiri; konfigurasi bisnis global (termasuk batas default stok menipis) khusus `Admin`/`Manager`; identitas nama/alamat/telepon cabang khusus `Admin`.
 
 ### 3. Inventori Multi-Cabang & Kebijakan Kedaluwarsa
 - Stok disimpan terpisah per cabang pada tabel `stok_cabang` dengan buku besar audit mutasi pada tabel `stok` (`MASUK`, `PENJUALAN`, `OPNAME`, `PENYESUAIAN`, `RUSAK`, `KADALUARSA`, `KELUAR`).

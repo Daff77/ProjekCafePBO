@@ -15,10 +15,11 @@ const branchController = require('../controllers/branchController');
 const settingsController = require('../controllers/settingsController');
 const { requireAuth, requireRoles } = require('../services/authService');
 
-// Basic in-memory login rate limiting (per process)
+// Bounded in-memory failed-login rate limiting (does not penalize successful shift logins)
 const loginAttempts = new Map();
 const LOGIN_WINDOW_MS = 10 * 60 * 1000;
-const LOGIN_MAX_ATTEMPTS = 30;
+const LOGIN_MAX_ATTEMPTS = 25;
+const LOGIN_MAX_TRACKED_IPS = 5000;
 const limiterCleanup = setInterval(() => {
     const now = Date.now();
     for (const [key, record] of loginAttempts.entries()) {
@@ -34,21 +35,35 @@ function loginRateLimiter(req, res, next) {
     const key = req.ip || 'unknown';
     const record = loginAttempts.get(key);
 
-    if (!record || now - record.startedAt > LOGIN_WINDOW_MS) {
-        loginAttempts.set(key, { count: 1, startedAt: now });
-        return next();
-    }
-
-    if (record.count >= LOGIN_MAX_ATTEMPTS) {
+    if (record && now - record.startedAt <= LOGIN_WINDOW_MS && record.count >= LOGIN_MAX_ATTEMPTS) {
         const retryAfterSeconds = Math.max(1, Math.ceil((LOGIN_WINDOW_MS - (now - record.startedAt)) / 1000));
         res.setHeader('Retry-After', String(retryAfterSeconds));
         return res.status(429).json({
             success: false,
-            message: 'Terlalu banyak percobaan login. Silakan coba lagi nanti.'
+            message: 'Terlalu banyak percobaan login gagal. Silakan coba lagi nanti.'
         });
     }
 
-    record.count += 1;
+    res.on('finish', () => {
+        if (res.statusCode === 200) {
+            loginAttempts.delete(key);
+            return;
+        }
+        if (res.statusCode === 401 || res.statusCode === 403 || res.statusCode === 400) {
+            const currentNow = Date.now();
+            const current = loginAttempts.get(key);
+            if (!current || currentNow - current.startedAt > LOGIN_WINDOW_MS) {
+                if (loginAttempts.size >= LOGIN_MAX_TRACKED_IPS) {
+                    const oldestKey = loginAttempts.keys().next().value;
+                    if (oldestKey !== undefined) loginAttempts.delete(oldestKey);
+                }
+                loginAttempts.set(key, { count: 1, startedAt: currentNow });
+            } else {
+                current.count += 1;
+            }
+        }
+    });
+
     return next();
 }
 
