@@ -3,7 +3,7 @@
 **Audit Date:** 2026-11-18 (WIB / UTC+7)  
 **Canonical Application Path:** `ProjekCafePBO/nomcherry-web`  
 **Runtime Stack:** Node.js (`node:sqlite` WAL + `node:crypto`), Express 5, Vanilla SPA (`HTML5` / `CSS3` / `ES2022`), Playwright Core (Headless Chrome)  
-**Final Readiness Status:** **PRODUCTION-READY** (All 5 Backend Test Suites + 17 Playwright E2E Scenarios + 8-Viewport Responsive Matrix + Impeccable Design Detector Passing 100%)
+**Verification scope:** Automated backend and browser checks listed in this report, including the eight-viewport responsive matrix. Deployment configuration and physical hardware require separate verification.
 
 ---
 
@@ -211,4 +211,4 @@ Captured from live Headless Chrome sessions against isolated temporary SQLite da
 
 ## 11. Final Readiness Assessment
 
-**NomCherry Café (`nomcherry-web`) is verified stable, secure, accessible, responsive across `320px`–`1920px`, free of runtime/console errors, and ready for production operation.** Operational database state (`src/database/nomcherry.db`) remained completely untouched throughout testing, and a verified `VACUUM INTO` snapshot is stored in `ProjekCafePBO/backups/`.
+The automated checks passed within the scope described above. This audit used a temporary database. See the current README for runtime database paths and migration instructions.

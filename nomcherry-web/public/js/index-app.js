@@ -1206,7 +1206,7 @@
      ============================================================ */
   function reconcileCartWithProducts() {
     if (!Array.isArray(STATE.cart) || STATE.cart.length === 0) return;
-    if (STATE.checkoutSubmitting) return;
+    if (STATE.pendingCheckout) return;
 
     const nextCart = [];
     let removedOrAdjusted = false;
@@ -1229,7 +1229,6 @@
 
     if (removedOrAdjusted) {
       STATE.cart = nextCart;
-      STATE.pendingCheckout = null;
       showToast('Keranjang disesuaikan karena ketersediaan atau masa berlaku stok cabang berubah.', 'warning');
     }
   }
@@ -1324,37 +1323,26 @@
     return { subtotal, qtyCount, discount, tax, total };
   }
 
-  function buildCheckoutPayloadSnapshot() {
-    const custName = (document.getElementById('cart-customer-name')?.value || '').trim() || 'Pelanggan Umum';
-    const orderType = STATE.orderType || 'Dine-In';
-    const rawTableNum = (document.getElementById('cart-table-num')?.value || '').trim();
-    const deliveryNote = (document.getElementById('cart-delivery-note')?.value || '').trim();
-    const method = STATE.payMethod === 'Card' ? 'Debit' : STATE.payMethod;
-    const rawCash = (document.getElementById('cart-cash-received')?.value || '').trim();
-    const edcRef = (document.getElementById('cart-edc-ref')?.value || '').trim();
-    const qrisChecked = Boolean(document.getElementById('qris-confirm-check')?.checked);
-
-    return JSON.stringify({
-      b: STATE.activeBranch,
-      c: custName,
-      t: orderType,
-      m: orderType === 'Dine-In' ? rawTableNum : '-',
-      n: orderType === 'Delivery' ? deliveryNote : '',
-      p: method,
-      d: STATE.discount,
-      cash: method === 'Cash' ? rawCash : '',
-      qris: method === 'QRIS' ? qrisChecked : false,
-      ref: method === 'Debit' ? edcRef : '',
-      items: STATE.cart.map(i => `${i.id_menu}:${i.qty}`)
-    });
+  function pendingCheckoutStorageKey() {
+    return `nomcherry_checkout:${STATE.user.id_pengguna}:${STATE.user.username}`;
   }
 
-  function invalidatePendingCheckoutIfChanged() {
-    if (STATE.checkoutSubmitting || !STATE.pendingCheckout) return;
-    const snap = buildCheckoutPayloadSnapshot();
-    if (STATE.pendingCheckout.fingerprint !== snap) {
-      STATE.pendingCheckout = null;
+  function restorePendingCheckout() {
+    if (!canView('pos')) return;
+    try {
+      const pending = JSON.parse(sessionStorage.getItem(pendingCheckoutStorageKey()));
+      if (pending?.key && pending.request?.id_cabang && Array.isArray(pending.request.items)) {
+        STATE.pendingCheckout = pending;
+        setInlineAlert('pos-checkout-alert', 'Konfirmasi transaksi sebelumnya belum diterima. Cek transaksi untuk mendapatkan struk sebelum menerima pembayaran lagi.', 'warning');
+      }
+    } catch (err) {
+      showToast('Penyimpanan checkout tidak dapat dibaca di tab ini.', 'error');
     }
+  }
+
+  function clearPendingCheckout() {
+    sessionStorage.removeItem(pendingCheckoutStorageKey());
+    STATE.pendingCheckout = null;
   }
 
   function syncOrderTypeUi() {
@@ -1445,6 +1433,11 @@
   }
 
   function renderCart() {
+    const pending = STATE.pendingCheckout;
+    document.getElementById('pos-cart-aside')?.classList.toggle('is-checkout-pending', Boolean(pending));
+    document.getElementById('checkout-btn-label').textContent = STATE.checkoutSubmitting
+      ? 'Memproses Transaksi…'
+      : pending ? 'Cek & Pulihkan Transaksi' : 'Bayar & Cetak Struk Thermal';
     const container = document.getElementById('pos-cart-items');
     if (!container) return;
 
@@ -1480,12 +1473,12 @@
     setTxt('cart-total-val', formatRp(total));
 
     // Mobile persistent cart summary bar
-    setTxt('mobile-cart-count', `${qtyCount} item dalam keranjang`);
-    setTxt('mobile-cart-total', formatRp(total));
+    setTxt('mobile-cart-count', pending ? 'Transaksi menunggu konfirmasi' : `${qtyCount} item dalam keranjang`);
+    setTxt('mobile-cart-total', formatRp(pending ? pending.total : total));
     const openMobBtn = document.getElementById('open-mobile-cart-btn');
     if (openMobBtn) {
       const span = openMobBtn.querySelector('span') || openMobBtn;
-      span.textContent = qtyCount > 0 ? `Keranjang (${qtyCount})` : 'Buka Keranjang';
+      span.textContent = pending ? 'Cek Transaksi' : qtyCount > 0 ? `Keranjang (${qtyCount})` : 'Buka Keranjang';
     }
 
     const cashIn = document.getElementById('cart-cash-received');
@@ -1496,13 +1489,12 @@
     syncOrderTypeUi();
     syncPaymentMethodUi();
     updateCashChange();
-    invalidatePendingCheckoutIfChanged();
   }
 
   function resetCartState() {
+    if (STATE.pendingCheckout) return;
     STATE.cart = [];
     STATE.cashManuallyEdited = false;
-    STATE.pendingCheckout = null;
     setInlineAlert('pos-checkout-alert', '');
     const qrisCheck = document.getElementById('qris-confirm-check');
     if (qrisCheck) qrisCheck.checked = false;
@@ -1512,7 +1504,10 @@
   }
 
   function addToCart(menuId) {
-    if (STATE.checkoutSubmitting) return;
+    if (STATE.pendingCheckout) {
+      showToast('Cek transaksi sebelumnya sebelum memulai pesanan baru.', 'warning');
+      return;
+    }
     const m = STATE.menus.find(x => x.id_menu === menuId);
     if (!m) return;
 
@@ -2730,7 +2725,6 @@
     syncSeq += 1;
     STATE.activeBranch = nextBranch;
     STATE.ordersOffset = 0;
-    STATE.pendingCheckout = null;
     sessionStorage.setItem('nomcherry_active_branch', nextBranch);
 
     renderHeaderAndSessionUi();
@@ -3018,6 +3012,11 @@
       }
 
       if (requestedBranch === STATE.activeBranch) return;
+      if (STATE.pendingCheckout) {
+        selectEl.value = STATE.activeBranch;
+        showToast('Cek transaksi sebelumnya sebelum berpindah cabang.', 'warning');
+        return;
+      }
 
       if (STATE.cart.length > 0) {
         selectEl.value = STATE.activeBranch;
@@ -3095,7 +3094,6 @@
         });
         STATE.orderType = btn.dataset.type;
         syncOrderTypeUi();
-        invalidatePendingCheckoutIfChanged();
       });
     });
 
@@ -3118,7 +3116,6 @@
         });
         STATE.payMethod = btn.dataset.pay;
         syncPaymentMethodUi();
-        invalidatePendingCheckoutIfChanged();
       });
     });
 
@@ -3130,27 +3127,23 @@
         const cashEl = document.getElementById('cart-cash-received');
         if (cashEl) cashEl.value = String(val);
         updateCashChange();
-        invalidatePendingCheckoutIfChanged();
       });
     });
 
     ['cart-customer-name', 'cart-table-num', 'cart-delivery-note', 'cart-edc-ref'].forEach(id => {
       document.getElementById(id)?.addEventListener('input', () => {
         setInlineAlert('pos-checkout-alert', '');
-        invalidatePendingCheckoutIfChanged();
       });
     });
 
     document.getElementById('qris-confirm-check')?.addEventListener('change', () => {
       setInlineAlert('pos-checkout-alert', '');
-      invalidatePendingCheckoutIfChanged();
     });
 
     document.getElementById('cart-cash-received')?.addEventListener('input', () => {
       STATE.cashManuallyEdited = true;
       setInlineAlert('pos-checkout-alert', '');
       updateCashChange();
-      invalidatePendingCheckoutIfChanged();
     });
 
     document.getElementById('clear-cart-btn')?.addEventListener('click', () => {
@@ -3161,7 +3154,10 @@
     document.getElementById('checkout-btn')?.addEventListener('click', async (e) => {
       if (STATE.checkoutSubmitting) return;
       const checkoutBtn = e.currentTarget;
-      const checkoutLbl = document.getElementById('checkout-btn-label');
+      if (STATE.pendingCheckout) {
+        await submitPendingCheckout(checkoutBtn);
+        return;
+      }
 
       if (STATE.cart.length === 0) {
         const msg = 'Pilih minimal 1 menu sebelum memproses pembayaran.';
@@ -3249,19 +3245,24 @@
         requestBody.referensi = edcRef;
       }
 
-      const fingerprint = buildCheckoutPayloadSnapshot();
-      if (!STATE.pendingCheckout || STATE.pendingCheckout.fingerprint !== fingerprint) {
-        STATE.pendingCheckout = {
-          key: generateIdempotencyKey(),
-          fingerprint
-        };
+      const pending = { key: generateIdempotencyKey(), request: requestBody, total };
+      try {
+        sessionStorage.setItem(pendingCheckoutStorageKey(), JSON.stringify(pending));
+      } catch (err) {
+        setInlineAlert('pos-checkout-alert', 'Checkout tidak dapat disimpan untuk pemulihan. Izinkan penyimpanan browser sebelum melanjutkan.');
+        return;
       }
+      STATE.pendingCheckout = pending;
+      await submitPendingCheckout(checkoutBtn);
+    });
 
+    async function submitPendingCheckout(checkoutBtn) {
+      const { key, request } = STATE.pendingCheckout;
       setInlineAlert('pos-checkout-alert', '');
       STATE.checkoutSubmitting = true;
       checkoutBtn.disabled = true;
       checkoutBtn.setAttribute('aria-busy', 'true');
-      if (checkoutLbl) checkoutLbl.textContent = 'Memproses Transaksi...';
+      renderCart();
 
       let serverData = null;
       let isReplay = false;
@@ -3270,9 +3271,9 @@
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
-            'Idempotency-Key': STATE.pendingCheckout.key
+            'Idempotency-Key': key
           },
-          body: JSON.stringify(requestBody)
+          body: JSON.stringify(request)
         });
 
         if (redirectIfUnauthorized(res)) return;
@@ -3280,8 +3281,8 @@
         const payload = await res.json();
         if (!res.ok || !payload.success || !payload.data) {
           const errMsg = payload.message || 'Transaksi gagal diproses oleh server.';
-          if (res.status >= 400 && res.status < 500) {
-            STATE.pendingCheckout = null;
+          if (res.status === 400 || res.status === 404) {
+            clearPendingCheckout();
             if (payload.code === 'STOCK_CHANGED' || payload.code === 'STOCK_EXPIRED' || payload.code === 'OUT_OF_STOCK') {
               await syncWithBackend({ background: false });
             }
@@ -3294,33 +3295,33 @@
         serverData = payload.data;
         isReplay = Boolean(payload.idempotent_replay);
       } catch (netErr) {
-        // Retain STATE.pendingCheckout & STATE.cart so retry uses the same Idempotency-Key safely!
-        const netMsg = 'Koneksi terputus sebelum konfirmasi diterima. Keranjang tetap tersimpan: tekan tombol Bayar lagi untuk mengirim ulang tanpa risiko duplikasi.';
-        setInlineAlert('pos-checkout-alert', netMsg, 'error');
-        showToast('Gagal menghubungi server. Keranjang disimpan untuk kirim ulang aman.', 'error');
+        setInlineAlert('pos-checkout-alert', 'Konfirmasi belum diterima. Gunakan Cek & Pulihkan Transaksi untuk mengirim ulang pesanan yang sama. Jangan menerima pembayaran lagi.', 'warning');
         return;
       } finally {
         STATE.checkoutSubmitting = false;
         checkoutBtn.disabled = false;
         checkoutBtn.removeAttribute('aria-busy');
-        if (checkoutLbl) checkoutLbl.textContent = 'Bayar & Cetak Struk Thermal';
+        renderCart();
       }
 
       // Confirmed success: clear cart & idempotency token
-      STATE.pendingCheckout = null;
+      clearPendingCheckout();
       STATE.cart = [];
       STATE.cashManuallyEdited = false;
       const custInput = document.getElementById('cart-customer-name');
       if (custInput) custInput.value = 'Pelanggan Umum';
-      if (orderType === 'Dine-In') {
+      if (request.jenis_pesanan === 'Dine-In') {
         STATE.lastDineInTable = 'Meja 04';
+        const tableInput = document.getElementById('cart-table-num');
         if (tableInput) tableInput.value = 'Meja 04';
       }
+      const deliveryNoteInput = document.getElementById('cart-delivery-note');
       if (deliveryNoteInput) deliveryNoteInput.value = '';
       const qrisCheck = document.getElementById('qris-confirm-check');
       if (qrisCheck) qrisCheck.checked = false;
       const edcInput = document.getElementById('cart-edc-ref');
       if (edcInput) edcInput.value = '';
+      renderCart();
 
       closeMobileCartSheet({ restoreFocus: false });
 
@@ -3362,7 +3363,7 @@
 
       await syncWithBackend({ background: false });
       openReceiptModal(receiptOrder, checkoutBtn);
-    });
+    }
 
     // Delegated Clicks
     document.addEventListener('click', async (e) => {
@@ -3380,7 +3381,7 @@
 
       const decBtn = e.target.closest('[data-cart-dec]');
       if (decBtn) {
-        if (STATE.checkoutSubmitting) return;
+        if (STATE.pendingCheckout) return;
         const id = decBtn.dataset.cartDec;
         const item = STATE.cart.find(c => c.id_menu === id);
         if (item) {
@@ -4188,6 +4189,7 @@
 
     await loadBranches();
     hydrateSessionOnce(sessionUser);
+    restorePendingCheckout();
     populateBranchSelector();
     renderHeaderAndSessionUi();
     bindEvents();
@@ -4195,6 +4197,9 @@
     if (STATE.user.must_change_password) {
       switchView('settings');
       requestAnimationFrame(() => document.getElementById('pwd-current')?.focus());
+    } else if (STATE.pendingCheckout) {
+      switchView('pos');
+      renderCart();
     } else {
       // Support initial URL hash navigation if permitted
       const initialHash = (window.location.hash || '').replace('#', '').trim();

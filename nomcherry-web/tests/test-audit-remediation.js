@@ -25,7 +25,7 @@ process.env.SEED_DEMO_DATA = 'true';
 const app = require('../src/server');
 const db = require('../src/database/db');
 const dateService = require('../src/services/dateService');
-const { createBackup, rollbackDatabase } = require('../src/scripts/db-backup');
+const { createBackup, migrateLegacyDatabase, rollbackDatabase } = require('../src/scripts/db-backup');
 
 async function createClient(baseUrl) {
     let cookie = '';
@@ -611,7 +611,20 @@ let server;
         const countBeforeMutate = mutatedConn.prepare('SELECT COUNT(*) AS c FROM menu').get().c;
         mutatedConn.prepare("INSERT INTO menu (id_menu, nama_menu, kategori, harga, stok) VALUES ('MNUTMP999', 'Temp Mutated', 'Snack', 10000, 1)").run();
         assert.strictEqual(mutatedConn.prepare('SELECT COUNT(*) AS c FROM menu').get().c, countBeforeMutate + 1);
-        mutatedConn.close();
+        // Keep the source open so the migration must include the committed WAL entry.
+        const migratedPath = path.join(tempDir, 'runtime', 'migrated.db');
+        try {
+            assert.strictEqual(migrateLegacyDatabase(mainDbPath, migratedPath), migratedPath);
+            assert.throws(() => migrateLegacyDatabase(mainDbPath, migratedPath), /Tujuan sudah ada/);
+        } finally {
+            mutatedConn.close();
+        }
+        const migrated = new DatabaseSync(migratedPath, { readOnly: true });
+        try {
+            assert.strictEqual(migrated.prepare('SELECT COUNT(*) AS c FROM menu').get().c, countBeforeMutate + 1);
+        } finally {
+            migrated.close();
+        }
 
         // Restore from backup
         const restoredPath = rollbackDatabase(savedBackupPath, mainDbPath);
@@ -621,7 +634,7 @@ let server;
         const countAfterRestore = verifyConn.prepare('SELECT COUNT(*) AS c FROM menu').get().c;
         verifyConn.close();
         assert.strictEqual(countAfterRestore, countBeforeMutate, 'Rollback must restore exact pre-mutation state');
-        console.log('✓ [10/10] SQLite VACUUM INTO backup & rollback round-trip verified');
+        console.log('✓ [10/10] SQLite backup, WAL-aware migration, overwrite refusal & rollback round-trip verified');
     }
 
     console.log('============================================================');

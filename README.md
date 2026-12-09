@@ -68,6 +68,8 @@ Satu-satunya sumber kode aktif yang berada di bawah kontrol versi Git adalah:
 ### 1. Mode Produksi / Operasional Standar (Tanpa Data Demo Otomatis)
 Secara default (`SEED_DEMO_DATA` tidak diaktifkan), aplikasi **tidak** membuat akun demo berpassword bawaan pada database kosong.
 
+Instalasi baru memakai `data/nomcherry.db`. Untuk instalasi yang sudah berjalan, simpan cadangan database sebelum memperbarui repositori. Jika aplikasi masih memakai `src/database/nomcherry.db`, ikuti langkah migrasi di bawah sebelum menjalankan server baru.
+
 ```bash
 cd ProjekCafePBO/nomcherry-web
 npm install
@@ -93,7 +95,9 @@ Atau melalui launcher Windows:
 start-web.bat --demo
 ```
 
-Akun yang hanya tersedia saat `SEED_DEMO_DATA=true`:
+`npm run start:demo` dan `start-web.bat --demo` memakai `data/nomcherry-demo.db` secara default. Untuk memakai lokasi demo lain, set `NOMCHERRY_DEMO_DB`. Jalur demo terpisah dari `NOMCHERRY_DB` operasional.
+
+Akun yang diisi pada database demo:
 | Peran | Username | Password | Cabang Tugas |
 | :--- | :--- | :--- | :--- |
 | Admin | `admin` | `admin123` | `CBG001` (Akses Semua Cabang) |
@@ -105,6 +109,18 @@ Akun yang hanya tersedia saat `SEED_DEMO_DATA=true`:
 ---
 
 ## Backup & Rollback Database SQLite
+
+Untuk memindahkan database lama yang memang berisi data operasional, hentikan server lama, pastikan file sumber dan sidecar SQLite tetap tersedia, lalu jalankan dari direktori aplikasi:
+
+```bash
+npm run db:migrate
+# Atau pilih file sumber dari lokasi cadangan:
+npm run db:migrate -- <path-ke-database-sumber>
+```
+
+Perintah tersebut membuat snapshot konsisten dengan SQLite, termasuk transaksi yang masih ada di WAL, memeriksa integritasnya, dan menolak bila tujuan sudah ada. Tujuan default adalah `data/nomcherry.db`. Nonaktifkan mode demo saat migrasi data operasional. Jika masih memakai `NOMCHERRY_DB` yang menunjuk ke file lama, arahkan ke tujuan baru atau hapus pengaturan itu agar migrasi menggunakan tujuan default.
+
+File sumber tetap tersedia. Jika perlu kembali, hentikan server dan arahkan `NOMCHERRY_DB` ke sumber lama. Periksa transaksi yang masuk setelah perpindahan sebelum kembali agar transaksi baru tetap dapat direkonsiliasi. Untuk instalasi baru, biarkan database kosong dan buat akun operasional lewat `npm run bootstrap:admin`.
 
 Sebelum pemeliharaan atau pembaruan skema, buat cadangan konsisten menggunakan `VACUUM INTO`:
 
@@ -122,7 +138,7 @@ npm run db:rollback -- ../../backups/<nama-file-backup>.db
 
 ## Pengujian Otomatis
 
-Seluruh pengujian membuat database sementara di direktori `TEMP` sistem operasi dan **tidak pernah mengubah** database operasional `src/database/nomcherry.db`.
+Seluruh pengujian memakai database sementara di direktori `TEMP` sistem operasi.
 
 ```bash
 cd ProjekCafePBO/nomcherry-web
@@ -147,7 +163,8 @@ npm run test:all
 | `HOST` | `127.0.0.1` | Alamat bind (`0.0.0.0` jika perlu diakses di jaringan lokal) |
 | `NODE_ENV` | `development` | Gunakan `production` di lingkungan produksi (mengaktifkan cookie `Secure`) |
 | `SESSION_SECRET` | *(acak sementara)* | Kunci HMAC sesi; wajib diisi nilai tetap yang kuat di produksi |
-| `NOMCHERRY_DB` | `./src/database/nomcherry.db` | Lokasi file database SQLite |
+| `NOMCHERRY_DB` | `data/nomcherry.db` | Lokasi database operasional SQLite |
+| `NOMCHERRY_DEMO_DB` | `data/nomcherry-demo.db` | Lokasi database saat memakai launcher demo |
 | `APP_TZ_OFFSET_MINUTES` | `420` | Offset zona waktu bisnis dalam menit (`420` = WIB / UTC+7) |
 | `SEED_DEMO_DATA` | `false` | Set `true` hanya untuk lingkungan demo/pengujian lokal |
 | `BOOTSTRAP_ADMIN_USERNAME` | *(kosong)* | Username admin awal saat inisialisasi database kosong |

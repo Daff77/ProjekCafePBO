@@ -507,7 +507,51 @@ async function goTo(targetPage, view) {
     await page.waitForTimeout(400);
     assert(!(await page.locator('#admin-users-list').innerText()).includes('@rina_e2e'), 'Deleted user @rina_e2e must be removed from list');
 
-    console.log('E2E tests passed (17 comprehensive end-to-end scenarios across 320px–1920px).');
+    // Recover an already committed checkout after its HTTP response was lost and the page reloaded.
+    await goTo(page, 'pos');
+    const lastStock = db.get(`SELECT sc.id_menu FROM stok_cabang sc JOIN menu m USING (id_menu)
+        WHERE sc.id_cabang = 'CBG001' AND sc.stok > 0 AND sc.tanggal_kadaluarsa IS NULL
+          AND m.is_available = 1 AND sc.menu_stok_snapshot = m.stok LIMIT 1`);
+    assert(lastStock, 'A sellable item is required for the recovery scenario');
+    db.run("UPDATE stok_cabang SET stok = 1 WHERE id_cabang = 'CBG001' AND id_menu = ?", [lastStock.id_menu]);
+    await page.reload();
+    await goTo(page, 'pos');
+    const card = page.locator(`[data-add-menu="${lastStock.id_menu}"]`);
+    await card.click();
+    await page.click('#pos-order-type-seg button[data-type="Takeaway"]');
+    await page.click('#pos-pay-method-seg button[data-pay="Cash"]');
+    const countOrders = () => db.get('SELECT COUNT(*) AS n FROM pesanan').n;
+    const beforeLostResponse = countOrders();
+    let originalRequest;
+    let originalReceipt;
+    await page.route('**/api/orders', async route => {
+        originalRequest = route.request();
+        const response = await route.fetch();
+        originalReceipt = (await response.json()).data;
+        await route.abort('connectionreset');
+    }, { times: 1 });
+
+    await page.click('#checkout-btn');
+    await page.getByRole('button', { name: 'Cek & Pulihkan Transaksi' }).waitFor();
+    assert(originalReceipt, 'First checkout must commit before dropping its response');
+    assert.strictEqual(countOrders(), beforeLostResponse + 1);
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await page.locator(`[data-add-menu="${lastStock.id_menu}"].is-out`).waitFor();
+    assert(await page.getByRole('button', { name: 'Cek & Pulihkan Transaksi' }).isVisible());
+    assert(!(await page.isVisible('#clear-cart-btn')));
+
+    await page.reload();
+    const retry = page.waitForRequest(req => req.url().endsWith('/api/orders') && req.method() === 'POST');
+    await page.getByRole('button', { name: 'Cek & Pulihkan Transaksi' }).click();
+    const retriedRequest = await retry;
+    assert.strictEqual(retriedRequest.headers()['idempotency-key'], originalRequest.headers()['idempotency-key']);
+    assert.strictEqual(retriedRequest.postData(), originalRequest.postData());
+    await page.waitForSelector('#receipt-modal.is-open');
+    assert((await page.locator('#receipt-paper-content').innerText()).includes(originalReceipt.nomor_struk));
+    assert.strictEqual(countOrders(), beforeLostResponse + 1);
+    assert.strictEqual(db.get("SELECT stok FROM stok_cabang WHERE id_cabang = 'CBG001' AND id_menu = ?", [lastStock.id_menu]).stok, 0);
+
+    console.log('E2E passed, including checkout recovery after a lost response, stock refresh, and reload.');
 })().catch(err => {
     console.error('E2E test failed:', err.message);
     process.exitCode = 1;

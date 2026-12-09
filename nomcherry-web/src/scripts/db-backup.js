@@ -9,7 +9,9 @@ const fs = require('fs');
 const path = require('path');
 const { DatabaseSync } = require('node:sqlite');
 
-const defaultDbPath = process.env.NOMCHERRY_DB || path.join(__dirname, '../database/nomcherry.db');
+require('../config/env');
+const { resolveDatabasePath, legacyDatabasePath } = require('../config/databasePath');
+const defaultDbPath = resolveDatabasePath();
 const backupRoot = path.join(__dirname, '../../../backups');
 
 function ensureDir(dirPath) {
@@ -74,12 +76,50 @@ function rollbackDatabase(backupFilePath, targetDbPath = defaultDbPath) {
     return targetDbPath;
 }
 
+function migrateLegacyDatabase(source = legacyDatabasePath, target = defaultDbPath) {
+    const destination = path.resolve(target);
+    if (['', '-wal', '-shm', '-journal'].some(suffix => fs.existsSync(destination + suffix))) {
+        throw new Error(`Tujuan sudah ada: ${destination}. Tentukan lokasi lain melalui NOMCHERRY_DB.`);
+    }
+    if (!fs.existsSync(source)) throw new Error(`Database sumber tidak ditemukan: ${source}`);
+
+    ensureDir(path.dirname(destination));
+    const staging = fs.mkdtempSync(path.join(path.dirname(destination), '.migration-'));
+    const snapshot = path.join(staging, 'snapshot.db');
+    try {
+        const srcDb = new DatabaseSync(source, { readOnly: true });
+        try {
+            srcDb.prepare('VACUUM INTO ?').run(snapshot);
+        } finally {
+            srcDb.close();
+        }
+
+        const checkDb = new DatabaseSync(snapshot, { readOnly: true });
+        try {
+            if (checkDb.prepare('PRAGMA quick_check').get().quick_check !== 'ok') {
+                throw new Error('Salinan database gagal pemeriksaan integritas.');
+            }
+        } finally {
+            checkDb.close();
+        }
+        // Publish the verified snapshot without replacing a destination created concurrently.
+        fs.linkSync(snapshot, destination);
+        return destination;
+    } finally {
+        if (fs.existsSync(snapshot)) fs.unlinkSync(snapshot);
+        fs.rmdirSync(staging);
+    }
+}
+
 if (require.main === module) {
     const [, , action, arg] = process.argv;
     try {
         if (action === 'backup') {
             const saved = createBackup(defaultDbPath, arg || null);
             console.log(`Backup database berhasil dibuat: ${saved}`);
+        } else if (action === 'migrate') {
+            const saved = migrateLegacyDatabase(arg ? path.resolve(arg) : legacyDatabasePath);
+            console.log(`Salinan database lama berhasil dibuat: ${saved}`);
         } else if (action === 'rollback') {
             if (!arg) {
                 console.error('Gunakan: node src/scripts/db-backup.js rollback <path-file-backup>');
@@ -88,7 +128,7 @@ if (require.main === module) {
             const restored = rollbackDatabase(arg, defaultDbPath);
             console.log(`Database berhasil dipulihkan ke: ${restored}`);
         } else {
-            console.log('Perintah tersedia: backup [output] | rollback <backup-file>');
+            console.log('Perintah tersedia: backup [output] | migrate [database-sumber] | rollback <backup-file>');
             process.exit(1);
         }
     } catch (err) {
@@ -99,5 +139,6 @@ if (require.main === module) {
 
 module.exports = {
     createBackup,
+    migrateLegacyDatabase,
     rollbackDatabase
 };

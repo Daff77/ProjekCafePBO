@@ -2849,6 +2849,11 @@ dd {
   flex-shrink: 0;
 }
 
+.pos-cart-card.is-checkout-pending > :not(.chead, #pos-checkout-alert, #checkout-btn),
+.pos-cart-card.is-checkout-pending #clear-cart-btn {
+  display: none !important;
+}
+
 .pos-cart-close {
   display: none;
 }

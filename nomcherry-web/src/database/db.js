@@ -9,20 +9,19 @@ const path = require('path');
 const { DatabaseSync } = require('node:sqlite');
 const { hashPassword } = require('../services/passwordService');
 const dateService = require('../services/dateService');
+const { isDemoMode, resolveDatabasePath, legacyDatabasePath } = require('../config/databasePath');
 
-const dbPath = process.env.NOMCHERRY_DB || path.join(__dirname, 'nomcherry.db');
+const dbPath = resolveDatabasePath();
+if (!process.env.NOMCHERRY_DB) {
+    if (!isDemoMode() && !fs.existsSync(dbPath) && fs.existsSync(legacyDatabasePath)) {
+        throw new Error('Database lama ditemukan. Hentikan server lama lalu jalankan npm run db:migrate untuk mempertahankan data, atau tetapkan NOMCHERRY_DB ke file lain untuk instalasi baru.');
+    }
+    fs.mkdirSync(path.dirname(dbPath), { recursive: true });
+}
 const db = new DatabaseSync(dbPath);
 
 db.exec('PRAGMA journal_mode = WAL;');
 db.exec('PRAGMA foreign_keys = ON;');
-
-function isDemoMode() {
-    return (
-        process.env.SEED_DEMO_DATA === 'true' ||
-        process.env.SEED_DEMO_DATA === '1' ||
-        process.env.NOMCHERRY_DEMO_MODE === 'true'
-    );
-}
 
 function initDatabase() {
     // 1. Cabang Table

@@ -8,6 +8,7 @@ package-lock.json.bak
 *.db-wal
 *.db-journal
 backups/
+nomcherry-web/data/
 *.bak
 
 # Logs & Debug

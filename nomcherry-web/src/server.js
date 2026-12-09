@@ -4,6 +4,10 @@
  */
 
 require('./config/env');
+if (require.main === module && process.argv.includes('--demo')) {
+    process.env.SEED_DEMO_DATA = 'true';
+    process.env.NOMCHERRY_DB = process.env.NOMCHERRY_DEMO_DB || '';
+}
 
 const express = require('express');
 const path = require('path');
@@ -147,11 +151,12 @@ app.use((err, req, res, next) => {
 });
 
 function startServer(port = PORT, host = HOST) {
-    return app.listen(port, host, () => {
-        console.log(`NomCherry Café web system running at http://${host}:${port}`);
+    const server = app.listen(port, host, () => {
+        console.log(`NomCherry Café web system running at http://${host}:${server.address().port}`);
         console.log('Authentication: HttpOnly signed session cookies');
         console.log('Database: SQLite via node:sqlite');
     });
+    return server;
 }
 
 if (require.main === module) {
