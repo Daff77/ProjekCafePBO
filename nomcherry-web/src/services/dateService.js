@@ -46,6 +46,22 @@ function today(refMs = nowMs()) {
     return new Date(refMs + getOffsetMinutes() * 60000).toISOString().slice(0, 10);
 }
 
+function getTzLabel(offset = getOffsetMinutes()) {
+    if (offset === 420) return 'WIB';
+    const sign = offset >= 0 ? '+' : '-';
+    const absH = Math.floor(Math.abs(offset) / 60);
+    const absM = Math.abs(offset) % 60;
+    return absM === 0 ? `UTC${sign}${absH}` : `UTC${sign}${absH}:${String(absM).padStart(2, '0')}`;
+}
+
+function formatBusinessDateTime(isoOrMs) {
+    const ms = typeof isoOrMs === 'number' ? isoOrMs : new Date(isoOrMs).getTime();
+    if (!Number.isFinite(ms)) return '';
+    const offset = getOffsetMinutes();
+    const shifted = new Date(ms + offset * 60000).toISOString();
+    return `${shifted.slice(0, 10)} ${shifted.slice(11, 19)} ${getTzLabel(offset)}`;
+}
+
 function isValidDateString(value) {
     if (typeof value !== 'string') return false;
     const trimmed = value.trim();
@@ -164,12 +180,14 @@ module.exports = {
         return getOffsetMinutes();
     },
     getOffsetMinutes,
+    getTzLabel,
     setClock,
     resetClock,
     nowMs,
     nowIso,
     sqlModifier,
     today,
+    formatBusinessDateTime,
     isValidDateString,
     validateDateParam,
     addDays,

@@ -27,8 +27,8 @@ function run() {
         process.exit(1);
     }
 
-    if (password.length < 8) {
-        console.error('Kata sandi bootstrap harus minimal 8 karakter.');
+    if (password.length < 8 || password.length > 256) {
+        console.error('Kata sandi bootstrap harus 8–256 karakter.');
         process.exit(1);
     }
 

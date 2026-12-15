@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="id">
+<html lang="id" data-theme="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -10,77 +10,80 @@
 <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Urbanist:ital,wght@0,400;0,500;0,600;0,700;1,400&display=swap" rel="stylesheet">
 <style>
 :root {
-  --font: "Urbanist", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font: "Urbanist", system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-mono: "JetBrains Mono", "SF Mono", ui-monospace, Menlo, monospace;
-  --bg: #fbfbfa;
-  --card: #ffffff;
-  --card-2: #f7f6f3;
-  --ink: #161615;
-  --ink-2: #2f3130;
-  --muted: #666560;
-  --line: #eaeae6;
-  --line-2: #dcdcd6;
-  --cta: #161615;
-  --cta-hi: #2d2d2b;
-  --cta-ink: #ffffff;
-  --cherry: #8b2630;
-  --cherry-soft: #fdebEc;
-  --good: #25582a;
-  --good-soft: #edf3ec;
-  --bad: #922726;
-  --bad-soft: #fdebEc;
-  --warn: #7d5100;
-  --warn-soft: #fbf3db;
-  --shadow-modal: 0 8px 28px rgba(0, 0, 0, 0.06);
+  --bg: #f2f0ed;
+  --card: #fcfbfb;
+  --card-2: #f5f4f3;
+  --ink: #1b1813;
+  --ink-2: #433e37;
+  --muted: #696259;
+  --line: rgba(27, 24, 19, 0.09);
+  --line-2: rgba(27, 24, 19, 0.16);
+  --cta: #ff5b1f;
+  --cta-hi: #eb5419;
+  --cta-ink: #1a0d06;
+  --cherry: #ff5b1f;
+  --cherry-soft: #fce8e1;
+  --good: #23703a;
+  --good-soft: rgba(35, 112, 58, 0.12);
+  --bad: #b0293d;
+  --bad-soft: rgba(214, 64, 86, 0.14);
+  --warn: #7a5200;
+  --warn-soft: rgba(226, 170, 40, 0.20);
+  --shadow-modal: 0 2px 6px rgba(27, 24, 19, 0.08), 0 30px 70px -24px rgba(27, 24, 19, 0.36);
+  --sheen: inset 0 1px 0 rgba(255, 255, 255, 0.9);
   color-scheme: light;
 }
 
 html[data-theme="dark"] {
-  --bg: #111110;
-  --card: #181817;
-  --card-2: #20201e;
-  --ink: #f2f2ee;
-  --ink-2: #d6d6d1;
-  --muted: #9e9e98;
-  --line: rgba(255, 255, 255, 0.08);
-  --line-2: rgba(255, 255, 255, 0.14);
-  --cta: #f2f2ee;
-  --cta-hi: #dcdcd6;
-  --cta-ink: #141413;
-  --cherry: #ec727b;
-  --cherry-soft: rgba(236, 114, 123, 0.15);
-  --good: #7ad488;
-  --good-soft: rgba(122, 212, 136, 0.14);
-  --bad: #f28b92;
-  --bad-soft: rgba(242, 139, 146, 0.14);
-  --warn: #f5c451;
-  --warn-soft: rgba(245, 196, 81, 0.14);
-  --shadow-modal: 0 12px 32px rgba(0, 0, 0, 0.45);
+  --bg: #0c0c0b;
+  --card: #1f1e1d;
+  --card-2: #292826;
+  --ink: #f2f0ee;
+  --ink-2: #d2cfcb;
+  --muted: #a9a49e;
+  --line: rgba(242, 240, 238, 0.08);
+  --line-2: rgba(242, 240, 238, 0.14);
+  --cta: #ff5b1f;
+  --cta-hi: #eb541d;
+  --cta-ink: #1a0d06;
+  --cherry: #ff5b1f;
+  --cherry-soft: #47291d;
+  --good: #6fd18d;
+  --good-soft: rgba(111, 209, 141, 0.13);
+  --bad: #ff8f9c;
+  --bad-soft: rgba(255, 143, 156, 0.13);
+  --warn: #f2c062;
+  --warn-soft: rgba(242, 192, 98, 0.13);
+  --shadow-modal: 0 2px 6px rgba(0, 0, 0, 0.45), 0 40px 80px -28px rgba(0, 0, 0, 0.9);
+  --sheen: inset 0 1px 0 rgba(255, 255, 255, 0.05);
   color-scheme: dark;
 }
 
 @media (prefers-color-scheme: dark) {
   html:not([data-theme="light"]) {
-    --bg: #111110;
-    --card: #181817;
-    --card-2: #20201e;
-    --ink: #f2f2ee;
-    --ink-2: #d6d6d1;
-    --muted: #9e9e98;
-    --line: rgba(255, 255, 255, 0.08);
-    --line-2: rgba(255, 255, 255, 0.14);
-    --cta: #f2f2ee;
-    --cta-hi: #dcdcd6;
-    --cta-ink: #141413;
-    --cherry: #ec727b;
-    --cherry-soft: rgba(236, 114, 123, 0.15);
-    --good: #7ad488;
-    --good-soft: rgba(122, 212, 136, 0.14);
-    --bad: #f28b92;
-    --bad-soft: rgba(242, 139, 146, 0.14);
-    --warn: #f5c451;
-    --warn-soft: rgba(245, 196, 81, 0.14);
-    --shadow-modal: 0 12px 32px rgba(0, 0, 0, 0.45);
+    --bg: #0c0c0b;
+    --card: #1f1e1d;
+    --card-2: #292826;
+    --ink: #f2f0ee;
+    --ink-2: #d2cfcb;
+    --muted: #a9a49e;
+    --line: rgba(242, 240, 238, 0.08);
+    --line-2: rgba(242, 240, 238, 0.14);
+    --cta: #ff5b1f;
+    --cta-hi: #eb541d;
+    --cta-ink: #1a0d06;
+    --cherry: #ff5b1f;
+    --cherry-soft: #47291d;
+    --good: #6fd18d;
+    --good-soft: rgba(111, 209, 141, 0.13);
+    --bad: #ff8f9c;
+    --bad-soft: rgba(255, 143, 156, 0.13);
+    --warn: #f2c062;
+    --warn-soft: rgba(242, 192, 98, 0.13);
+    --shadow-modal: 0 2px 6px rgba(0, 0, 0, 0.45), 0 40px 80px -28px rgba(0, 0, 0, 0.9);
+    --sheen: inset 0 1px 0 rgba(255, 255, 255, 0.05);
     color-scheme: dark;
   }
 }
@@ -121,8 +124,8 @@ body {
 
 .card {
   background: var(--card);
-  border-radius: 10px;
-  border: 1px solid var(--line);
+  border-radius: 18px;
+  box-shadow: inset 0 0 0 1px var(--line), var(--sheen), var(--shadow-modal);
   padding: 32px 28px;
   position: relative;
 }
@@ -137,22 +140,23 @@ body {
 .brand-mark {
   width: 38px;
   height: 38px;
-  border-radius: 8px;
-  background: var(--card-2);
-  border: 1px solid var(--line);
-  color: var(--cherry);
+  border-radius: 10px;
+  background: var(--cta);
+  color: var(--cta-ink);
   font-weight: 700;
   font-size: 13px;
   display: grid;
   place-items: center;
   flex: none;
   overflow: hidden;
+  padding: 3px;
 }
 
 .brand-mark img {
   width: 100%;
   height: 100%;
   object-fit: cover;
+  border-radius: 7px;
 }
 
 .brand-text {
@@ -373,13 +377,14 @@ input[type="text"],
 input[type="password"] {
   width: 100%;
   height: 44px;
-  border-radius: 6px;
-  border: 1px solid var(--line-2);
-  background: var(--card);
+  border-radius: 10px;
+  border: 0;
+  box-shadow: inset 0 0 0 1px var(--line-2);
+  background: var(--card-2);
   color: var(--ink);
   font: 500 16px var(--font);
-  padding: 0 12px;
-  transition: border-color 0.15s ease, background-color 0.15s ease;
+  padding: 0 13px;
+  transition: box-shadow 0.15s ease, background-color 0.15s ease;
 }
 
 input[type="text"]::placeholder,
@@ -391,7 +396,7 @@ input[type="password"]::placeholder {
 input[type="text"]:focus,
 input[type="password"]:focus {
   outline: none;
-  border-color: var(--ink);
+  box-shadow: inset 0 0 0 1.5px var(--cherry), 0 0 0 4px var(--cherry-soft);
 }
 
 .input-with-toggle input {
@@ -470,9 +475,9 @@ input[type="password"]:focus {
   min-height: 44px;
   background: var(--cta);
   color: var(--cta-ink);
-  border: 1px solid var(--cta);
-  border-radius: 6px;
-  font: 600 14.5px var(--font);
+  border: 0;
+  border-radius: 11px;
+  font: 700 14.5px var(--font);
   cursor: pointer;
   display: inline-flex;
   align-items: center;

@@ -5,8 +5,9 @@
 
 require('./config/env');
 if (require.main === module && process.argv.includes('--demo')) {
+    const path = require('path');
     process.env.SEED_DEMO_DATA = 'true';
-    process.env.NOMCHERRY_DB = process.env.NOMCHERRY_DEMO_DB || '';
+    process.env.NOMCHERRY_DB = process.env.NOMCHERRY_DEMO_DB || path.resolve(__dirname, '../data/nomcherry-demo.db');
 }
 
 const express = require('express');

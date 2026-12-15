@@ -6,6 +6,7 @@
 
 const db = require('../database/db');
 const dateService = require('../services/dateService');
+const settingsService = require('../services/settingsService');
 const { resolveAuthorizedBranch } = require('../services/authService');
 
 const MONTH_LABELS = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
@@ -192,11 +193,13 @@ exports.getDashboardMetrics = (req, res) => {
         if (grossTotal > 0) {
             const qPct = Math.round((paymentBreakdown.QRIS.total / grossTotal) * 100);
             const cPct = Math.round((paymentBreakdown.Cash.total / grossTotal) * 100);
-            const cardTotal = paymentBreakdown.Debit.total + paymentBreakdown.Transfer.total;
-            const dPct = Math.max(0, 100 - qPct - cPct);
+            const dPct = Math.round((paymentBreakdown.Debit.total / grossTotal) * 100);
+            const tPct = Math.round((paymentBreakdown.Transfer.total / grossTotal) * 100);
             paymentBreakdown.QRIS.pct = qPct;
             paymentBreakdown.Cash.pct = cPct;
-            paymentBreakdown.Debit.pct = cardTotal > 0 ? dPct : 0;
+            paymentBreakdown.Debit.pct = dPct;
+            paymentBreakdown.Transfer.pct = tPct;
+            const cardTotal = paymentBreakdown.Debit.total + paymentBreakdown.Transfer.total;
             paymentBreakdown.cashless_total = paymentBreakdown.QRIS.total + cardTotal;
             paymentBreakdown.cashless_pct = Math.round((paymentBreakdown.cashless_total / grossTotal) * 100);
         }
@@ -335,23 +338,69 @@ exports.getDashboardMetrics = (req, res) => {
                 ORDER BY c.id_cabang ASC
             `);
 
-        const recentOrders = db.query(`
-            SELECT p.id_pesanan, p.nama_pelanggan, p.jenis_pesanan, p.nomor_meja,
-                   p.total, p.tanggal_pesanan, p.status, p.status_dapur,
-                   pb.metode, c.nama_cabang, s.nomor_struk
+        const pendingKitchenRow = db.get(`
+            SELECT COUNT(*) AS count
             FROM pesanan p
+            WHERE p.status = 'completed' AND COALESCE(p.status_dapur, 'served') = 'pending' ${cabangFilter}
+        `, branchParams);
+
+        const recentOrders = db.query(`
+            SELECT p.id_pesanan, p.id_cabang, p.nama_pelanggan, p.jenis_pesanan, p.nomor_meja,
+                   p.subtotal, p.pajak, p.tarif_pajak, p.diskon, p.total, p.tanggal_pesanan,
+                   p.status, p.status_dapur, p.catatan,
+                   pg.nama_pengguna,
+                   pb.metode, pb.nominal_diterima, pb.kembalian, pb.referensi,
+                   c.nama_cabang, c.alamat AS alamat_cabang, c.no_telp AS no_telp_cabang,
+                   s.nomor_struk, s.nama_kafe_snapshot, s.nama_cabang_snapshot,
+                   s.alamat_cabang_snapshot, s.telepon_cabang_snapshot,
+                   s.footer_struk_snapshot, s.nama_kasir_snapshot
+            FROM pesanan p
+            LEFT JOIN pengguna pg ON p.id_pengguna = pg.id_pengguna
             LEFT JOIN pembayaran pb ON p.id_pesanan = pb.id_pesanan
             LEFT JOIN cabang c ON p.id_cabang = c.id_cabang
             LEFT JOIN struk s ON p.id_pesanan = s.id_pesanan
             WHERE p.status = 'completed' ${cabangFilter}
             ORDER BY p.tanggal_pesanan DESC, p.id_pesanan DESC
-            LIMIT 6
+            LIMIT 5
         `, branchParams);
+
+        const recentOrderIds = recentOrders.map(o => o.id_pesanan);
+        const recentDetailsByOrder = new Map();
+        if (recentOrderIds.length > 0) {
+            const placeholders = recentOrderIds.map(() => '?').join(',');
+            const detailRows = db.query(`SELECT * FROM detail_pesanan WHERE id_pesanan IN (${placeholders})`, recentOrderIds);
+            detailRows.forEach(d => {
+                if (!recentDetailsByOrder.has(d.id_pesanan)) recentDetailsByOrder.set(d.id_pesanan, []);
+                recentDetailsByOrder.get(d.id_pesanan).push(d);
+            });
+        }
+        const globalSettings = settingsService.getAll();
+        const enrichedRecentOrders = recentOrders.map(o => {
+            const tarifPajak = (o.tarif_pajak !== null && o.tarif_pajak !== undefined && Number.isFinite(Number(o.tarif_pajak)))
+                ? Number(o.tarif_pajak)
+                : 0;
+            return {
+                ...o,
+                tarif_pajak: tarifPajak,
+                receipt: {
+                    nama_kafe: o.nama_kafe_snapshot || globalSettings.cafe_name || 'NomCherry Café & Roastery',
+                    nama_cabang: o.nama_cabang_snapshot || o.nama_cabang || o.id_cabang || 'NomCherry Café',
+                    alamat_cabang: o.alamat_cabang_snapshot || o.alamat_cabang || globalSettings.cafe_address || '-',
+                    no_telp_cabang: o.telepon_cabang_snapshot || o.no_telp_cabang || globalSettings.cafe_phone || '-',
+                    footer_struk: o.footer_struk_snapshot || globalSettings.receipt_footer || 'Terima kasih atas kunjungan Anda!',
+                    nama_kasir: o.nama_kasir_snapshot || o.nama_pengguna || 'Kasir NomCherry',
+                    tarif_pajak: tarifPajak
+                },
+                items: recentDetailsByOrder.get(o.id_pesanan) || []
+            };
+        });
 
         return res.json({
             success: true,
             data: {
                 period: rangeInfo,
+                tax_rate: settingsService.getTaxRate(),
+                pending_kitchen_count: pendingKitchenRow ? Number(pendingKitchenRow.count || 0) : 0,
                 totals: {
                     order_count: orderCount,
                     subtotal_sum: subtotalSum,
@@ -383,7 +432,7 @@ exports.getDashboardMetrics = (req, res) => {
                 monthly_chart: monthlyData,
                 top_items: periodTopItems,
                 branch_comparison: branchComp,
-                recent_orders: recentOrders
+                recent_orders: enrichedRecentOrders
             }
         });
     } catch (err) {
@@ -626,13 +675,13 @@ exports.getSalesReport = (req, res) => {
         });
 
         if (format === 'csv' || query.export === 'csv') {
-            let csv = 'ID Pesanan,Nomor Struk,Tanggal,Cabang,Pelanggan,Jenis Pesanan,Meja,Kasir,Metode,Subtotal,Diskon,Nett Sebelum Pajak,Pajak,Total\n';
+            let csv = `ID Pesanan,Nomor Struk,Waktu (${dateService.getTzLabel()}),Cabang,Pelanggan,Jenis Pesanan,Meja,Kasir,Metode,Subtotal,Diskon,Nett Sebelum Pajak,Pajak,Total\n`;
             orders.forEach(o => {
                 const nett = Math.max(0, Number(o.subtotal || 0) - Number(o.diskon || 0));
                 csv += [
                     csvCell(o.id_pesanan),
                     csvCell(o.nomor_struk || '-'),
-                    csvCell(o.tanggal_pesanan),
+                    csvCell(dateService.formatBusinessDateTime(o.tanggal_pesanan) || o.tanggal_pesanan),
                     csvCell(o.nama_cabang),
                     csvCell(o.nama_pelanggan),
                     csvCell(o.jenis_pesanan || 'Dine-In'),

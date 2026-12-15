@@ -46,17 +46,26 @@
     posSearch: '',
     showPhotos: true,
     orderType: 'Dine-In',
-    lastDineInTable: 'Meja 04',
+    lastDineInTable: '',
     discount: 0,
     payMethod: 'QRIS',
     cashManuallyEdited: false,
     taxRate: 10,
+    tzOffsetMinutes: 420,
+    tzLabel: 'WIB',
+    lowStockThreshold: 5,
     printerSize: localStorage.getItem('nomcherry_printer_size') === '58mm' ? '58mm' : '80mm',
     cart: [],
     checkoutSubmitting: false,
     pendingCheckout: null,
     catalogCategory: 'all',
+    catalogStatus: 'active',
     catalogSearch: '',
+    editingMenuOriginalStock: null,
+    stockAdjustSubmitting: false,
+    stockOpnameSubmitting: false,
+    bulkRestockSubmitting: false,
+    unfilteredPendingKitchenCount: 0,
     ordersFilterStatus: 'all',
     ordersFilterPay: 'all',
     ordersDate: '',
@@ -103,11 +112,13 @@
       can_edit_branch: false
     },
     isSyncing: false,
+    branchSwitching: false,
     lastSyncedAt: null,
     isOnline: navigator.onLine !== false
   };
 
   let syncSeq = 0;
+  let branchSwitchSeq = 0;
   let activeAbortController = null;
   let pollTimerId = null;
   let ordersSearchDebounce = null;
@@ -154,6 +165,23 @@
       .replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;')
       .replace(/'/g, '&#39;');
+  }
+
+  function formatWibDateTime(isoValue) {
+    if (!isoValue) return '-';
+    const dt = new Date(isoValue);
+    if (!Number.isFinite(dt.getTime())) return '-';
+    const offset = Number.isFinite(Number(STATE.tzOffsetMinutes)) ? Number(STATE.tzOffsetMinutes) : 420;
+    const shifted = new Date(dt.getTime() + offset * 60000);
+    const label = STATE.tzLabel || 'WIB';
+    return shifted.toLocaleString('id-ID', {
+      timeZone: 'UTC',
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit'
+    }) + ` ${label}`;
   }
 
   function getBranchMeta(branchId) {
@@ -516,6 +544,12 @@
       must_change_password: Boolean(sessionUser.must_change_password)
     };
     STATE.assignedBranch = STATE.user.id_cabang || 'CBG001';
+    if (Number.isFinite(Number(sessionUser.tz_offset_minutes))) {
+      STATE.tzOffsetMinutes = Number(sessionUser.tz_offset_minutes);
+    }
+    if (typeof sessionUser.tz_label === 'string' && sessionUser.tz_label.trim()) {
+      STATE.tzLabel = sessionUser.tz_label.trim();
+    }
 
     if (STATE.user.peran === 'kasir') {
       STATE.activeBranch = STATE.assignedBranch;
@@ -562,7 +596,7 @@
       `<option value="${esc(b.id_cabang)}">${esc(b.nama_cabang)} (${esc(b.id_cabang)})</option>`
     )).join('');
     branchSelect.value = STATE.activeBranch;
-    branchSelect.disabled = STATE.user.peran === 'kasir';
+    branchSelect.disabled = STATE.user.peran === 'kasir' || Boolean(STATE.branchSwitching);
   }
 
   function extractInitials(fullName, fallback = 'NC') {
@@ -588,7 +622,7 @@
       if (branchSelect.value !== STATE.activeBranch) {
         branchSelect.value = STATE.activeBranch;
       }
-      branchSelect.disabled = STATE.user.peran === 'kasir';
+      branchSelect.disabled = STATE.user.peran === 'kasir' || Boolean(STATE.branchSwitching);
     }
 
     document.querySelectorAll('[data-view]').forEach(el => {
@@ -634,6 +668,7 @@
     setEl('st-stat-branch', STATE.activeBranch);
     setEl('st-stat-printer', STATE.printerSize);
     setEl('st-stat-tax', `${STATE.taxRate}%`);
+    setEl('ov-active-tax-rate', `${STATE.taxRate}%`);
     setEl('cart-order-code', `${activeMeta.nama_cabang} (${STATE.activeBranch})`);
     setEl('pos-branch-sub', `Katalog & stok mengikuti ${activeMeta.nama_cabang} (${STATE.activeBranch})`);
     setEl('menu-modal-sub', `Stok awal dialokasikan khusus ke ${activeMeta.nama_cabang} (${STATE.activeBranch}); cabang lain 0 porsi`);
@@ -1028,7 +1063,7 @@
     setElText('ov-cash-pct', `${pb.Cash?.pct || 0}%`);
     setElText('ov-card-label', `Penerimaan Kartu (${periodLabel})`);
     setElText('ov-card-val', formatRp(cardSum));
-    setElText('ov-card-pct', `${pb.Debit?.pct || 0}%`);
+    setElText('ov-card-pct', `${(pb.Debit?.pct || 0) + (pb.Transfer?.pct || 0)}%`);
     setElText('ov-cashless-ratio', `${pb.cashless_pct || 0}% Cashless`);
     const cashlessBar = document.getElementById('ov-cashless-bar');
     if (cashlessBar) cashlessBar.style.width = `${Math.min(100, Math.max(0, Number(pb.cashless_pct || 0)))}%`;
@@ -1130,10 +1165,16 @@
       }
     }
 
-    // Recent Transactions List
+    // Recent Transactions List (strictly branch-wide from dashboard, independent of Orders page filters)
     const txEl = document.getElementById('ov-recent-tx-list');
     if (txEl) {
-      const recentList = STATE.orders.slice(0, 5);
+      const recentSource = (dash && Array.isArray(dash.recent_orders))
+        ? dash.recent_orders.map(mapOrderFromApi)
+        : [];
+      recentSource.forEach(o => {
+        if (!STATE.orderMap.has(o.id_pesanan)) STATE.orderMap.set(o.id_pesanan, o);
+      });
+      const recentList = recentSource.slice(0, 5);
       if (recentList.length === 0) {
         txEl.innerHTML = '<div style="padding:18px 4px;font-size:var(--fs-xs);color:var(--muted);">Belum ada transaksi struk tercatat pada cabang ini.</div>';
       } else {
@@ -1150,9 +1191,9 @@
       }
     }
 
-    // Active Kitchen Queue (from dedicated server kitchen_queue)
+    // Active Kitchen Queue (branch-wide count independent of Orders filters)
     const activeQueue = STATE.kitchenQueue;
-    const pendingTotal = Number(STATE.ordersSummary.pending_kitchen || activeQueue.length);
+    const pendingTotal = Number(dash?.pending_kitchen_count ?? STATE.unfilteredPendingKitchenCount ?? activeQueue.length);
     setElText('nav-orders-badge', String(pendingTotal));
     setElText('ov-queue-pill', `${pendingTotal} Aktif`);
 
@@ -1162,11 +1203,15 @@
       if (activeQueue.length === 0) {
         qEl.innerHTML = '<div style="padding:18px 4px;font-size:var(--fs-xs);color:var(--muted);">Semua pesanan telah disajikan oleh barista.</div>';
       } else {
-        qEl.innerHTML = activeQueue.slice(0, 8).map(ord => {
+        const overflowHtml = pendingTotal > 8
+          ? `<button type="button" class="btn btn--sm btn--ghost" style="width:100%;margin-top:6px;" data-goto-view="orders">Lihat semua ${pendingTotal} antrean di Pesanan &amp; Dapur</button>`
+          : '';
+        qEl.innerHTML = activeQueue.slice(0, 8).map((ord, idx) => {
           const itemSummary = ord.items.map(i => `${i.jumlah}x ${i.nama_menu}`).join(', ');
+          const urgentCls = idx === 0 ? ' is-urgent' : '';
           if (canServeKitchen) {
             return `
-              <div class="up" role="button" tabindex="0" data-complete-order="${esc(ord.id_pesanan)}" title="Klik untuk tandai selesai disajikan">
+              <div class="up${urgentCls}" role="button" tabindex="0" data-complete-order="${esc(ord.id_pesanan)}" title="Klik untuk tandai selesai disajikan">
                 <div class="up__date"><small>${esc(ord.metode_pembayaran)}</small><b>${esc(ord.badge_meja)}</b></div>
                 <div class="up__body">
                   <b>${esc(ord.nama_pelanggan)} (${esc(ord.jenis_pesanan)})</b>
@@ -1177,7 +1222,7 @@
             `;
           }
           return `
-            <div class="up" style="cursor:default;">
+            <div class="up${urgentCls}" style="cursor:default;">
               <div class="up__date"><small>${esc(ord.metode_pembayaran)}</small><b>${esc(ord.badge_meja)}</b></div>
               <div class="up__body">
                 <b>${esc(ord.nama_pelanggan)} (${esc(ord.jenis_pesanan)})</b>
@@ -1186,7 +1231,7 @@
               <span class="pill pill--warn">Menunggu</span>
             </div>
           `;
-        }).join('');
+        }).join('') + overflowHtml;
       }
     }
 
@@ -1210,6 +1255,7 @@
 
     const nextCart = [];
     let removedOrAdjusted = false;
+    let priceOrNameChanged = false;
 
     for (const item of STATE.cart) {
       const live = STATE.menus.find(m => m.id_menu === item.id_menu && m.is_available !== 0);
@@ -1219,6 +1265,9 @@
       }
       const clampedQty = Math.min(item.qty, live.stok);
       if (clampedQty !== item.qty) removedOrAdjusted = true;
+      if (Number(live.harga) !== Number(item.harga) || live.nama_menu !== item.nama_menu) {
+        priceOrNameChanged = true;
+      }
       nextCart.push({
         id_menu: live.id_menu,
         nama_menu: live.nama_menu,
@@ -1227,9 +1276,14 @@
       });
     }
 
-    if (removedOrAdjusted) {
+    if (removedOrAdjusted || priceOrNameChanged) {
       STATE.cart = nextCart;
-      showToast('Keranjang disesuaikan karena ketersediaan atau masa berlaku stok cabang berubah.', 'warning');
+      resetQrisConfirmationIfActive();
+      if (removedOrAdjusted) {
+        showToast('Keranjang disesuaikan karena ketersediaan atau masa berlaku stok cabang berubah.', 'warning');
+      } else {
+        showToast('Harga atau informasi menu di keranjang telah diperbarui sesuai katalog cabang.', 'warning');
+      }
     }
   }
 
@@ -1313,18 +1367,68 @@
     }).join('');
   }
 
+  function resetQrisConfirmationIfActive() {
+    const qrisCheck = document.getElementById('qris-confirm-check');
+    if (qrisCheck) qrisCheck.checked = false;
+  }
+
   function getCartTotals() {
-    const subtotal = STATE.cart.reduce((s, item) => s + item.harga * item.qty, 0);
     const qtyCount = STATE.cart.reduce((s, item) => s + item.qty, 0);
+    const frozen = STATE.pendingCheckout && STATE.pendingCheckout.frozenTotals;
+    if (frozen && Number.isFinite(Number(frozen.total))) {
+      return {
+        subtotal: Number(frozen.subtotal || 0),
+        qtyCount,
+        discount: Number(frozen.discount || 0),
+        tax: Number(frozen.tax || 0),
+        total: Number(frozen.total || 0),
+        taxRate: Number.isFinite(Number(frozen.taxRate)) ? Number(frozen.taxRate) : STATE.taxRate
+      };
+    }
+    const subtotal = STATE.cart.reduce((s, item) => s + Math.round(item.harga * item.qty), 0);
     const discount = Math.min(STATE.discount, subtotal);
     const taxable = Math.max(0, subtotal - discount);
+    if (STATE.pendingCheckout && Number.isFinite(Number(STATE.pendingCheckout.total))) {
+      const savedTotal = Number(STATE.pendingCheckout.total);
+      const tax = Math.max(0, savedTotal - taxable);
+      const inferredRate = taxable > 0 ? Math.round((tax / taxable) * 100) : STATE.taxRate;
+      return { subtotal, qtyCount, discount, tax, total: savedTotal, taxRate: inferredRate };
+    }
     const tax = Math.round(taxable * (STATE.taxRate / 100));
     const total = taxable + tax;
-    return { subtotal, qtyCount, discount, tax, total };
+    return { subtotal, qtyCount, discount, tax, total, taxRate: STATE.taxRate };
   }
 
   function pendingCheckoutStorageKey() {
     return `nomcherry_checkout:${STATE.user.id_pengguna}:${STATE.user.username}`;
+  }
+
+  function hydratePendingCartPreview() {
+    if (!STATE.pendingCheckout || !STATE.pendingCheckout.request) return;
+    const req = STATE.pendingCheckout.request;
+    const previewList = Array.isArray(STATE.pendingCheckout.cartPreview) ? STATE.pendingCheckout.cartPreview : [];
+    const previewMap = new Map(previewList.map(p => [p.id_menu, p]));
+    if (Array.isArray(req.items)) {
+      STATE.cart = req.items.map(it => {
+        const live = STATE.menus.find(m => m.id_menu === it.id_menu);
+        const preview = previewMap.get(it.id_menu);
+        const previewPrice = preview && Number.isFinite(Number(preview.harga)) ? Number(preview.harga) : null;
+        const livePrice = live && Number.isFinite(Number(live.harga)) ? Number(live.harga) : null;
+        const itemPrice = it.harga !== undefined && Number.isFinite(Number(it.harga)) ? Number(it.harga) : null;
+        return {
+          id_menu: it.id_menu,
+          nama_menu: (preview && preview.nama_menu) || (live && live.nama_menu) || it.nama_menu || it.id_menu,
+          harga: previewPrice ?? livePrice ?? itemPrice ?? 0,
+          qty: Number(it.jumlah || (preview && preview.qty) || 1)
+        };
+      });
+    }
+    if (Number.isFinite(Number(req.diskon))) {
+      STATE.discount = Number(req.diskon);
+    }
+    if (req.jenis_pesanan) {
+      STATE.orderType = req.jenis_pesanan;
+    }
   }
 
   function restorePendingCheckout() {
@@ -1333,6 +1437,7 @@
       const pending = JSON.parse(sessionStorage.getItem(pendingCheckoutStorageKey()));
       if (pending?.key && pending.request?.id_cabang && Array.isArray(pending.request.items)) {
         STATE.pendingCheckout = pending;
+        hydratePendingCartPreview();
         setInlineAlert('pos-checkout-alert', 'Konfirmasi transaksi sebelumnya belum diterima. Cek transaksi untuk mendapatkan struk sebelum menerima pembayaran lagi.', 'warning');
       }
     } catch (err) {
@@ -1355,8 +1460,8 @@
       if (tableInput) {
         tableInput.disabled = false;
         const cur = tableInput.value.trim();
-        if (!cur || ['-', 'takeaway', 'take away', 'delivery'].includes(cur.toLowerCase())) {
-          tableInput.value = STATE.lastDineInTable || 'Meja 04';
+        if ((!cur || ['-', 'takeaway', 'take away', 'delivery'].includes(cur.toLowerCase())) && STATE.lastDineInTable) {
+          tableInput.value = STATE.lastDineInTable;
         }
       }
       if (deliveryField) deliveryField.style.display = 'none';
@@ -1459,7 +1564,7 @@
       `).join('');
     }
 
-    const { subtotal, qtyCount, discount, tax, total } = getCartTotals();
+    const { subtotal, qtyCount, discount, tax, total, taxRate: displayTaxRate } = getCartTotals();
     const setTxt = (id, val) => {
       const el = document.getElementById(id);
       if (el) el.textContent = val;
@@ -1468,7 +1573,7 @@
     setTxt('cart-qty-count', String(qtyCount));
     setTxt('cart-subtotal-val', formatRp(subtotal));
     setTxt('cart-discount-val', discount > 0 ? '-' + formatRp(discount) : '-');
-    setTxt('cart-tax-label', `Pajak Restoran PB1 (${STATE.taxRate}%)`);
+    setTxt('cart-tax-label', `Pajak Restoran PB1 (${displayTaxRate ?? STATE.taxRate}%)`);
     setTxt('cart-tax-val', qtyCount > 0 ? formatRp(tax) : '-');
     setTxt('cart-total-val', formatRp(total));
 
@@ -1491,11 +1596,28 @@
     updateCashChange();
   }
 
+  function resetDiscountUi() {
+    STATE.discount = 0;
+    document.querySelectorAll('#pos-discount-chips button').forEach(chip => {
+      const active = Number(chip.dataset.disc) === 0;
+      chip.classList.toggle('is-active', active);
+      chip.setAttribute('aria-pressed', active ? 'true' : 'false');
+    });
+  }
+
   function resetCartState() {
     if (STATE.pendingCheckout) return;
     STATE.cart = [];
     STATE.cashManuallyEdited = false;
+    STATE.lastDineInTable = '';
+    resetDiscountUi();
     setInlineAlert('pos-checkout-alert', '');
+    const custInput = document.getElementById('cart-customer-name');
+    if (custInput) custInput.value = 'Pelanggan Umum';
+    const tableInput = document.getElementById('cart-table-num');
+    if (tableInput) tableInput.value = '';
+    const deliveryNoteInput = document.getElementById('cart-delivery-note');
+    if (deliveryNoteInput) deliveryNoteInput.value = '';
     const qrisCheck = document.getElementById('qris-confirm-check');
     if (qrisCheck) qrisCheck.checked = false;
     const edcRefInput = document.getElementById('cart-edc-ref');
@@ -1580,8 +1702,20 @@
 
     const paperEl = document.getElementById('receipt-paper-content');
     if (!paperEl) return;
+    paperEl.classList.toggle('is-58mm', STATE.printerSize === '58mm');
+    paperEl.classList.toggle('is-80mm', STATE.printerSize !== '58mm');
     paperEl.style.maxWidth = STATE.printerSize === '58mm' ? '260px' : '380px';
     paperEl.style.margin = '0 auto';
+    const subEl = document.getElementById('receipt-modal-sub');
+    if (subEl) {
+      subEl.textContent = `Format ${STATE.printerSize} · Snapshot transaksi server (pilih ukuran kertas sesuai roll di dialog cetak)`;
+    }
+    const isCancelledOrder = orderObj.order_status === 'dibatalkan';
+    const isCompletedOrder = orderObj.order_status === 'completed';
+    const totalLabel = isCancelledOrder
+      ? 'DIBATALKAN'
+      : (isCompletedOrder ? 'TOTAL LUNAS' : 'BELUM LUNAS');
+    const methodDisplay = isCompletedOrder ? methodLabel : (orderObj.metode_pembayaran || 'Belum Bayar');
 
     paperEl.innerHTML = `
       <div style="text-align:center;margin-bottom:10px;">
@@ -1596,7 +1730,7 @@
         <div>Jenis     : <b>${esc(orderTypeLabel)}</b>${hasTable ? ` · ${esc(orderObj.nomor_meja)}` : ''}</div>
         ${orderTypeLabel === 'Delivery' && orderObj.catatan && orderObj.catatan !== 'Order POS' ? `<div>Catatan   : ${esc(orderObj.catatan)}</div>` : ''}
         <div>Kasir     : ${esc(cashierName)}</div>
-        <div>Metode    : ${esc(methodLabel)} · ${esc(orderObj.waktu || '-')}</div>
+        <div>Metode    : ${esc(methodDisplay)} · ${esc(orderObj.waktu || '-')}</div>
       </div>
       <div style="display:flex;flex-direction:column;gap:4px;margin-bottom:8px;">
         ${items.map(i => {
@@ -1609,14 +1743,16 @@
         <div style="display:flex;justify-content:space-between;"><span>Subtotal</span><span>${formatRp(sub)}</span></div>
         ${discount > 0 ? `<div style="display:flex;justify-content:space-between;"><span>Potongan Promo</span><span>-${formatRp(discount)}</span></div>` : ''}
         <div style="display:flex;justify-content:space-between;"><span>PB1 Restoran (${esc(storedTaxRate)}%)</span><span>${formatRp(tax)}</span></div>
-        <div style="display:flex;justify-content:space-between;font-weight:700;font-size:13px;margin-top:4px;"><span>TOTAL LUNAS</span><span>${formatRp(tot)}</span></div>
-        ${isCashPayment ? `
+        <div style="display:flex;justify-content:space-between;font-weight:700;font-size:13px;margin-top:4px;"><span>${totalLabel}</span><span>${formatRp(tot)}</span></div>
+        ${!isCompletedOrder ? `
+          <div style="display:flex;justify-content:space-between;"><span>Status Pembayaran</span><span>${isCancelledOrder ? 'Dibatalkan' : 'Menunggu Pembayaran'}</span></div>
+        ` : (isCashPayment ? `
           <div style="display:flex;justify-content:space-between;"><span>Tunai Diterima</span><span>${formatRp(orderObj.nominal_diterima ?? tot)}</span></div>
           <div style="display:flex;justify-content:space-between;"><span>Kembalian</span><span>${formatRp(orderObj.kembalian ?? 0)}</span></div>
         ` : `
           <div style="display:flex;justify-content:space-between;"><span>Pembayaran</span><span>${esc(methodLabel)} (Pas)</span></div>
           ${orderObj.referensi ? `<div style="display:flex;justify-content:space-between;"><span>Ref Transaksi</span><span>${esc(orderObj.referensi)}</span></div>` : ''}
-        `}
+        `)}
       </div>
       <div style="text-align:center;margin-top:12px;font-size:11px;color:var(--muted);">
         ${esc(footerMsg)}
@@ -1675,19 +1811,24 @@
       </div>
       ${STATE.orders.map(o => `
         <div class="ac-row">
-          <div class="tx__ico">${o.metode_pembayaran === 'QRIS' ? 'QR' : o.metode_pembayaran === 'Cash' ? 'Rp' : 'EDC'}</div>
+          <div class="tx__ico">${o.metode_pembayaran === 'QRIS' ? 'QR' : o.metode_pembayaran === 'Cash' ? 'Rp' : o.metode_pembayaran === 'Belum Bayar' ? '--' : 'EDC'}</div>
           <div class="ac-row__who">
             <b>${esc(o.nama_pelanggan)} · ${esc(o.lokasi_label)}</b>
             <small>${esc(o.nomor_struk)} · ${esc(o.items.map(i => (i.jumlah || i.qty || 1) + 'x ' + i.nama_menu).join(', '))}</small>
           </div>
           <div class="ac-row__acc">${esc(o.waktu)}</div>
           <div class="ac-row__cat"><span class="pill">${esc(o.metode_pembayaran)}</span></div>
-          <div class="ac-row__status">
-            <span class="pill ${o.status === 'Selesai' ? 'pill--good' : 'pill--warn'}">${esc(o.status)}</span>
+          <div class="ac-row__status" style="display:flex;gap:4px;flex-wrap:wrap;">
+            ${o.order_status === 'dibatalkan'
+              ? '<span class="pill pill--bad">Dibatalkan</span>'
+              : (o.order_status === 'completed'
+                ? '<span class="pill pill--good">Lunas</span>'
+                : '<span class="pill pill--warn">Belum Lunas</span>')}
+            ${o.order_status === 'completed' ? `<span class="pill ${o.status === 'Selesai' ? 'pill--good' : 'pill--warn'}">${esc(o.status === 'Selesai' ? 'Disajikan' : 'Diproses')}</span>` : ''}
           </div>
           <div style="display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap;">
             <strong class="ac-row__amt priv">${formatRp(o.total)}</strong>
-            ${canServeKitchen && o.status === 'Diproses' ? `<button type="button" class="btn btn--sm btn--primary" data-complete-order="${esc(o.id_pesanan)}">Sajikan</button>` : ''}
+            ${canServeKitchen && o.order_status === 'completed' && o.status === 'Diproses' ? `<button type="button" class="btn btn--sm btn--primary" data-complete-order="${esc(o.id_pesanan)}">Sajikan</button>` : ''}
             <button type="button" class="btn btn--sm" data-open-receipt="${esc(o.id_pesanan)}">Struk</button>
           </div>
         </div>
@@ -1700,15 +1841,17 @@
     if (!grid) return;
 
     const filtered = STATE.menus.filter(m => {
-      if (m.is_available === 0) return false;
+      const isActive = m.is_available !== 0;
+      if (STATE.catalogStatus === 'active' && !isActive) return false;
+      if (STATE.catalogStatus === 'inactive' && isActive) return false;
       const matchCat = STATE.catalogCategory === 'all' || m.kategori === STATE.catalogCategory;
       const q = STATE.catalogSearch.toLowerCase();
       const matchSearch = !q || m.nama_menu.toLowerCase().includes(q) || m.id_menu.toLowerCase().includes(q);
       return matchCat && matchSearch;
     });
 
-    const renderSig = filtered.map(
-      m => `${m.id_menu}:${m.nama_menu}:${m.harga}:${m.stok}:${m.is_expired}:${m.is_near_expiry}:${m.gambar}:${m.deskripsi}`
+    const renderSig = `${STATE.catalogStatus}|` + filtered.map(
+      m => `${m.id_menu}:${m.nama_menu}:${m.harga}:${m.stok}:${m.is_available}:${m.is_expired}:${m.is_near_expiry}:${m.gambar}:${m.deskripsi}`
     ).join('||');
     if (grid.dataset.renderSig === renderSig) {
       return;
@@ -1721,14 +1864,15 @@
     }
 
     grid.innerHTML = filtered.map(m => {
-      const badgeCls = m.is_expired || m.stok <= 0
+      const inactive = m.is_available === 0;
+      const badgeCls = inactive || m.is_expired || m.stok <= 0
         ? 'prod-stock-badge prod-stock-badge--bad'
         : (m.is_near_expiry ? 'prod-stock-badge prod-stock-badge--warn' : 'prod-stock-badge');
-      const badgeTxt = m.is_expired ? 'Kedaluwarsa' : `Stok: ${m.stok}`;
+      const badgeTxt = inactive ? 'Nonaktif' : (m.is_expired ? 'Kedaluwarsa' : `Stok: ${m.stok}`);
       const imgSrc = m.gambar || 'assets/logo.png';
       const imgCls = imgSrc === 'assets/logo.png' ? 'prod-img is-fallback' : 'prod-img';
       return `
-        <article class="prod-card" style="cursor:default;">
+        <article class="prod-card ${inactive ? 'is-out' : ''}" style="cursor:default;">
           <div class="prod-img-wrap">
             <img class="${imgCls}" src="${esc(imgSrc)}" alt="${esc(m.nama_menu)}" loading="lazy" data-img-fallback="assets/logo.png">
             <span class="${badgeCls}">${esc(badgeTxt)}</span>
@@ -1741,7 +1885,9 @@
             <div style="display:flex;gap:6px;flex-wrap:wrap;">
               <button type="button" class="btn btn--sm" data-restock-menu="${esc(m.id_menu)}" title="Kelola Stok Cabang">Stok</button>
               <button type="button" class="btn btn--sm" data-edit-menu="${esc(m.id_menu)}">Edit</button>
-              <button type="button" class="btn btn--sm" data-delete-menu="${esc(m.id_menu)}" style="color:var(--bad);">Hapus</button>
+              ${inactive
+                ? `<button type="button" class="btn btn--sm btn--primary" data-activate-menu="${esc(m.id_menu)}">Aktifkan</button>`
+                : `<button type="button" class="btn btn--sm" data-delete-menu="${esc(m.id_menu)}" style="color:var(--bad);">Nonaktifkan</button>`}
             </div>
           </div>
         </article>
@@ -1753,20 +1899,7 @@
     const logContainer = document.getElementById('inventory-logs-container');
     if (!logContainer) return;
 
-    const q = (STATE.invLogSearch || '').trim().toLowerCase();
-    const typeFilter = STATE.invLogType || 'all';
-
-    const filteredLogs = (STATE.inventoryLogs || []).filter(log => {
-      const jenis = String(log.jenis || 'PENYESUAIAN').toUpperCase();
-      const matchType = typeFilter === 'all'
-        || (typeFilter === 'WASTE' ? ['RUSAK', 'KADALUARSA', 'KELUAR'].includes(jenis) : jenis === typeFilter);
-      const matchSearch = !q
-        || String(log.nama_menu || '').toLowerCase().includes(q)
-        || String(log.keterangan || '').toLowerCase().includes(q)
-        || String(log.nama_pengguna || '').toLowerCase().includes(q)
-        || String(log.id_menu || '').toLowerCase().includes(q);
-      return matchType && matchSearch;
-    });
+    const filteredLogs = STATE.inventoryLogs || [];
 
     if (filteredLogs.length === 0) {
       logContainer.innerHTML = '<div style="padding:20px;text-align:center;color:var(--muted);font-size:var(--fs-xs);">Belum ada riwayat mutasi stok yang sesuai filter pada cabang ini.</div>';
@@ -1792,11 +1925,7 @@
       const stokAwal = log.stok_awal !== undefined && log.stok_awal !== null
         ? log.stok_awal
         : (Number(log.stok_sisa || 0) - delta);
-      const waktu = log.tanggal
-        ? new Date(log.tanggal).toLocaleString('id-ID', {
-            day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit'
-          })
-        : '-';
+      const waktu = formatWibDateTime(log.tanggal);
       const userLbl = log.nama_pengguna || log.id_pengguna || 'Sistem';
       const expPart = log.tanggal_kadaluarsa ? ` · Exp: ${log.tanggal_kadaluarsa}` : '';
 
@@ -1906,8 +2035,8 @@
         <div class="ac-row" data-inv-row="${esc(item.id)}">
           <div class="tx__ico" style="font-weight:600;">${esc(item.stok)}</div>
           <div class="ac-row__who">
-            <b>${esc(item.nama)}</b>
-            <small>Kode: ${esc(item.id)} · ${esc(item.kategori)} · Min Alert: <b>${esc(item.min_stok ?? 5)}</b> · ${esc(expiry)}</small>
+            <b>${esc(item.nama)}${item.is_available === 0 ? ' <span class="pill pill--bad" style="margin-left:4px;">Menu Nonaktif</span>' : ''}</b>
+            <small>Kode: ${esc(item.id)} · ${esc(item.kategori)} · <span style="white-space:nowrap;">Min Alert: <b>${esc(item.min_stok ?? 5)}</b></span> · ${esc(expiry)}</small>
           </div>
           <div class="ac-row__acc">${esc(item.cabang)}</div>
           <div class="ac-row__cat num">${esc(item.stok)} porsi</div>
@@ -1938,6 +2067,12 @@
       ? `Rentang ${STATE.reportsDateStart || 'awal'} s/d ${STATE.reportsDateEnd || 'sekarang'} · ${activeMeta.nama_cabang}`
       : `Seluruh transaksi selesai · ${activeMeta.nama_cabang} (${STATE.activeBranch})`;
     setTxt('reports-sub-label', filterNote);
+    setTxt(
+      'reports-bars-sub',
+      STATE.reportsDateEnd
+        ? `6 bulan berjalan hingga ${STATE.reportsDateEnd.slice(0, 7)} (independen dari filter tanggal awal)`
+        : '6 bulan terakhir transaksi selesai pada cabang terpilih'
+    );
 
     const summary = (data && data.summary) || {
       total_transaksi: 0,
@@ -2117,18 +2252,15 @@
       lokasi_label: lokasiLabel,
       badge_meja: badgeMeja,
       catatan: order.catatan || '',
-      metode_pembayaran: order.metode || 'Cash',
+      metode_pembayaran: order.metode || ((order.status || 'completed') === 'completed' ? 'Cash' : 'Belum Bayar'),
       nominal_diterima: order.nominal_diterima,
       kembalian: order.kembalian,
       referensi: order.referensi || '',
       tanggal_iso: order.tanggal_pesanan || order.tanggal,
+      order_status: order.status || 'completed',
       status_dapur: order.status_dapur || 'served',
       status: (order.status_dapur || 'served') === 'pending' ? 'Diproses' : 'Selesai',
-      waktu: (order.tanggal_pesanan || order.tanggal)
-        ? new Date(order.tanggal_pesanan || order.tanggal).toLocaleString('id-ID', {
-            day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit'
-          })
-        : '-',
+      waktu: formatWibDateTime(order.tanggal_pesanan || order.tanggal),
       subtotal: order.subtotal,
       pajak: order.pajak,
       tarif_pajak: order.tarif_pajak,
@@ -2194,8 +2326,15 @@
 
     listEl.innerHTML = STATE.users.map(u => {
       const initials = extractInitials(u.nama_pengguna, 'U');
-      const canDelete = u.id_pengguna !== 'USR001' && u.id_pengguna !== STATE.user.id_pengguna;
+      const isSelf = u.id_pengguna === STATE.user.id_pengguna;
+      const isPrimaryAdmin = u.id_pengguna === 'USR001';
+      const isActive = u.is_active !== 0;
+      const canDelete = !isPrimaryAdmin && !isSelf;
+      const canToggleActive = !isPrimaryAdmin && !isSelf;
       const mustRotate = Boolean(u.must_change_password);
+      const branchOptions = STATE.branches.map(b => (
+        `<option value="${esc(b.id_cabang)}"${b.id_cabang === u.id_cabang ? ' selected' : ''}>${esc(b.id_cabang)}</option>`
+      )).join('');
       return `
         <div class="ac-row" data-user-row="${esc(u.id_pengguna)}">
           <div class="av av--sm">${esc(initials)}</div>
@@ -2203,13 +2342,20 @@
             <b>${esc(u.nama_pengguna)}</b>
             <small>@${esc(u.username)} · ${esc(u.id_pengguna)}${mustRotate ? ' · Wajib ganti sandi saat login' : ''}</small>
           </div>
-          <div class="ac-row__acc">${esc(u.nama_cabang || u.id_cabang || 'CBG001')}</div>
+          <div class="ac-row__acc">
+            <select class="select" data-change-user-branch="${esc(u.id_pengguna)}" aria-label="Cabang tugas ${esc(u.username)}" style="min-height:30px;padding:4px 8px;font-size:var(--fs-2xs);">
+              ${branchOptions}
+            </select>
+          </div>
           <div class="ac-row__cat"><span class="pill ${rolePillClass[u.peran] || ''}">${esc((u.peran || 'kasir').toUpperCase())}</span></div>
           <div class="ac-row__status">
-            ${mustRotate ? '<span class="pill pill--warn">Reset Aktif</span>' : '<span class="pill pill--good">Aktif</span>'}
+            ${!isActive
+              ? '<span class="pill pill--bad">Nonaktif</span>'
+              : (mustRotate ? '<span class="pill pill--warn">Reset Aktif</span>' : '<span class="pill pill--good">Aktif</span>')}
           </div>
           <div class="ac-row__actions">
             <button type="button" class="btn btn--sm" data-reset-user="${esc(u.id_pengguna)}" data-reset-username="${esc(u.username)}">Reset Sandi</button>
+            ${canToggleActive ? `<button type="button" class="btn btn--sm" data-toggle-user-active="${esc(u.id_pengguna)}" data-next-active="${isActive ? '0' : '1'}" data-username="${esc(u.username)}">${isActive ? 'Nonaktifkan' : 'Aktifkan'}</button>` : ''}
             ${canDelete ? `<button type="button" class="btn btn--sm" data-delete-user="${esc(u.id_pengguna)}" data-delete-username="${esc(u.username)}" style="color:var(--bad);">Hapus</button>` : ''}
           </div>
         </div>
@@ -2236,13 +2382,30 @@
     }
   }
 
+  function syncBranchSettingsFormFromMeta(branchId) {
+    const branchObj = getBranchMeta(branchId);
+    const setVal = (id, val) => {
+      const el = document.getElementById(id);
+      if (el && val !== undefined && val !== null) el.value = String(val);
+    };
+    setVal('set-branch-name', branchObj.nama_cabang || '');
+    setVal('set-branch-phone', branchObj.no_telp || '');
+    setVal('set-branch-addr', branchObj.alamat || '');
+    const branchSecTitle = document.getElementById('settings-branch-section-title');
+    if (branchSecTitle) {
+      branchSecTitle.textContent = `Identitas Cabang Aktif (${branchObj.id_cabang || branchId})`;
+    }
+  }
+
   async function loadSettings(signal) {
+    const targetBranch = STATE.activeBranch;
     try {
-      const res = await fetch(`/api/settings?cabang=${encodeURIComponent(STATE.activeBranch)}`, { signal });
+      const res = await fetch(`/api/settings?cabang=${encodeURIComponent(targetBranch)}`, { signal });
       if (redirectIfUnauthorized(res)) return;
       if (!res.ok) throw new Error('Gagal memuat konfigurasi sistem');
       const payload = await res.json();
       if (!payload.success || !payload.data) return;
+      if (targetBranch !== STATE.activeBranch) return false;
 
       const settings = payload.data;
       const perms = settings.permissions || {
@@ -2330,12 +2493,22 @@
       }
 
       const rate = Number(settings.tax_rate);
-      STATE.taxRate = Number.isFinite(rate) && rate >= 0 && rate <= 25 ? rate : 10;
+      const nextTax = Number.isFinite(rate) && rate >= 0 && rate <= 25 ? rate : 10;
+      if (nextTax !== STATE.taxRate) {
+        STATE.taxRate = nextTax;
+        if (STATE.cart.length > 0 && !STATE.pendingCheckout) {
+          resetQrisConfirmationIfActive();
+        }
+      }
+      const threshold = Number(settings.low_stock_threshold);
+      STATE.lowStockThreshold = Number.isInteger(threshold) && threshold >= 0 && threshold <= 1000 ? threshold : 5;
       renderHeaderAndSessionUi();
       renderCart();
+      return true;
     } catch (err) {
-      if (err && err.name === 'AbortError') return;
+      if (err && err.name === 'AbortError') return false;
       showToast('Gagal memuat pengaturan sistem: ' + err.message, 'error');
+      return false;
     }
   }
 
@@ -2404,8 +2577,11 @@
   }
 
   async function syncWithBackend({ background = false } = {}) {
-    if (background && (STATE.isSyncing || STATE.checkoutSubmitting || !STATE.isOnline)) {
-      return;
+    if (STATE.user.must_change_password) {
+      return false;
+    }
+    if (background && (STATE.isSyncing || STATE.branchSwitching || STATE.checkoutSubmitting || !STATE.isOnline)) {
+      return false;
     }
 
     if (!background && activeAbortController) {
@@ -2425,75 +2601,77 @@
     }
 
     try {
+      const includeInactiveParam = canView('catalog') ? '&include_inactive=1' : '';
       const [menuRes, ordersPayload, dashData] = await Promise.all([
-        fetch(`/api/menu?cabang=${encodeURIComponent(targetBranch)}`, { signal }),
+        fetch(`/api/menu?cabang=${encodeURIComponent(targetBranch)}${includeInactiveParam}`, { signal }),
         fetchOrders(targetBranch, signal),
         fetchDashboard(targetBranch, targetRange, signal)
       ]);
 
-      if (redirectIfUnauthorized(menuRes)) return;
-      if (mySeq !== syncSeq || targetBranch !== STATE.activeBranch) return;
-
-      if (menuRes.ok) {
-        const menuData = await menuRes.json();
-        if (mySeq !== syncSeq || targetBranch !== STATE.activeBranch) return;
-        STATE.menus = menuData.success && Array.isArray(menuData.data) ? menuData.data : [];
-        reconcileCartWithProducts();
+      if (redirectIfUnauthorized(menuRes)) return false;
+      if (!menuRes.ok) {
+        let msg = 'Gagal memuat daftar menu cabang';
+        try {
+          const errJson = await menuRes.json();
+          if (errJson && errJson.message) msg = errJson.message;
+        } catch (e) {}
+        throw new Error(msg);
       }
+      if (mySeq !== syncSeq || targetBranch !== STATE.activeBranch) return false;
 
-      if (ordersPayload) {
-        const mappedOrders = (ordersPayload.data || []).map(mapOrderFromApi);
-        const mappedQueue = (ordersPayload.kitchen_queue || []).map(mapOrderFromApi);
-        STATE.orders = mappedOrders;
-        STATE.kitchenQueue = mappedQueue;
-        STATE.ordersSummary = ordersPayload.summary || STATE.ordersSummary;
-        STATE.ordersPagination = ordersPayload.pagination || STATE.ordersPagination;
-        const map = new Map();
-        mappedOrders.forEach(o => map.set(o.id_pesanan, o));
-        mappedQueue.forEach(o => map.set(o.id_pesanan, o));
-        STATE.orderMap = map;
-      }
+      const menuData = await menuRes.json();
+      if (mySeq !== syncSeq || targetBranch !== STATE.activeBranch) return false;
+      const nextMenus = menuData.success && Array.isArray(menuData.data) ? menuData.data : [];
 
-      if (dashData) {
-        STATE.dashboard = dashData;
-        setInlineAlert('ov-error-banner', '');
-      }
-
+      let nextInventory = STATE.inventory;
+      let nextInventoryLogs = STATE.inventoryLogs;
       if (canView('inventory') || STATE.user.peran === 'owner') {
         const shouldFetchLogs = !background || STATE.currentView === 'inventory' || STATE.inventoryLogs.length === 0;
+        const logParams = new URLSearchParams({
+          cabang: targetBranch,
+          limit: '100'
+        });
+        if (STATE.invLogType && STATE.invLogType !== 'all') logParams.set('jenis', STATE.invLogType);
+        if (STATE.invLogSearch && STATE.invLogSearch.trim()) logParams.set('search', STATE.invLogSearch.trim());
+
+        const stockIncludeInactive = canView('catalog') ? '&include_inactive=1' : '';
         const [stockRes, logRes] = await Promise.all([
-          fetch(`/api/stock?cabang=${encodeURIComponent(targetBranch)}`, { signal }),
+          fetch(`/api/stock?cabang=${encodeURIComponent(targetBranch)}${stockIncludeInactive}`, { signal }),
           shouldFetchLogs
-            ? fetch(`/api/stock/logs?cabang=${encodeURIComponent(targetBranch)}&limit=100`, { signal })
+            ? fetch(`/api/stock/logs?${logParams.toString()}`, { signal })
             : Promise.resolve(null)
         ]);
-        if (redirectIfUnauthorized(stockRes) || (logRes && redirectIfUnauthorized(logRes))) return;
-        if (mySeq !== syncSeq || targetBranch !== STATE.activeBranch) return;
+        if (redirectIfUnauthorized(stockRes) || (logRes && redirectIfUnauthorized(logRes))) return false;
+        if (!stockRes.ok) throw new Error('Gagal memuat persediaan stok cabang');
+        if (mySeq !== syncSeq || targetBranch !== STATE.activeBranch) return false;
 
-        if (stockRes.ok) {
-          const stockPayload = await stockRes.json();
-          STATE.inventory = (stockPayload.data || []).map(item => ({
-            id: item.id_menu,
-            nama: item.nama_menu,
-            kategori: item.kategori,
-            stok: item.stok,
-            min_stok: item.min_stok ?? 5,
-            status_stok: item.status_stok,
-            exp: item.tanggal_kadaluarsa || '-',
-            days_until_expiry: item.days_until_expiry,
-            is_expired: Boolean(item.is_expired),
-            is_near_expiry: Boolean(item.is_near_expiry),
-            cabang: item.nama_cabang || item.id_cabang
-          }));
-        }
+        const stockPayload = await stockRes.json();
+        nextInventory = (stockPayload.data || []).map(item => ({
+          id: item.id_menu,
+          nama: item.nama_menu,
+          kategori: item.kategori,
+          stok: item.stok,
+          min_stok: item.min_stok ?? 5,
+          status_stok: item.status_stok,
+          is_available: item.is_available !== 0 ? 1 : 0,
+          exp: item.tanggal_kadaluarsa || '-',
+          days_until_expiry: item.days_until_expiry,
+          is_expired: Boolean(item.is_expired),
+          is_near_expiry: Boolean(item.is_near_expiry),
+          cabang: item.nama_cabang || item.id_cabang
+        }));
 
-        if (logRes && logRes.ok) {
+        if (logRes) {
+          if (!logRes.ok) {
+            throw new Error('Gagal memuat log mutasi stok cabang');
+          }
           const logPayload = await logRes.json();
-          STATE.inventoryLogs = logPayload.success && Array.isArray(logPayload.data) ? logPayload.data : [];
+          if (mySeq !== syncSeq || targetBranch !== STATE.activeBranch) return false;
+          nextInventoryLogs = logPayload.success && Array.isArray(logPayload.data) ? logPayload.data : [];
         }
       } else {
         const branchName = getBranchMeta(targetBranch).nama_cabang;
-        STATE.inventory = STATE.menus
+        nextInventory = nextMenus
           .filter(m => m.is_available !== 0)
           .map(item => {
             const minStok = item.min_stok ?? 5;
@@ -2504,6 +2682,7 @@
               stok: item.stok,
               min_stok: minStok,
               status_stok: item.stok <= 0 ? 'Habis' : item.stok <= minStok ? 'Menipis' : 'Aman',
+              is_available: 1,
               exp: item.tanggal_kadaluarsa || '-',
               days_until_expiry: item.days_until_expiry,
               is_expired: Boolean(item.is_expired),
@@ -2513,34 +2692,84 @@
           });
       }
 
+      let nextAnalytics = STATE.analytics;
+      let analyticsError = null;
       if (canView('reports') && (!background || STATE.currentView === 'reports' || !STATE.analytics)) {
         try {
           const analyticsData = await fetchAnalytics(targetBranch, signal);
           if (mySeq === syncSeq && targetBranch === STATE.activeBranch && analyticsData) {
-            STATE.analytics = analyticsData;
-            setInlineAlert('rep-error-banner', '');
+            nextAnalytics = analyticsData;
           }
         } catch (repErr) {
           if (repErr && repErr.name !== 'AbortError') {
-            setInlineAlert('rep-error-banner', repErr.message, 'error');
+            nextAnalytics = null;
+            analyticsError = repErr;
+            if (!background && STATE.branchSwitching) {
+              throw repErr;
+            }
           }
         }
       }
 
-      if (mySeq !== syncSeq || targetBranch !== STATE.activeBranch) return;
+      if (mySeq !== syncSeq || targetBranch !== STATE.activeBranch) return false;
+
+      STATE.menus = nextMenus;
+      reconcileCartWithProducts();
+      hydratePendingCartPreview();
+
+      if (ordersPayload) {
+        const mappedOrders = (ordersPayload.data || []).map(mapOrderFromApi);
+        const mappedQueue = (ordersPayload.kitchen_queue || []).map(mapOrderFromApi);
+        STATE.orders = mappedOrders;
+        STATE.kitchenQueue = mappedQueue;
+        STATE.ordersSummary = ordersPayload.summary || STATE.ordersSummary;
+        STATE.ordersPagination = ordersPayload.pagination || STATE.ordersPagination;
+        STATE.unfilteredPendingKitchenCount = Number(ordersPayload.pending_kitchen_total ?? mappedQueue.length);
+        const map = new Map();
+        mappedOrders.forEach(o => map.set(o.id_pesanan, o));
+        mappedQueue.forEach(o => map.set(o.id_pesanan, o));
+        STATE.orderMap = map;
+      }
+
+      if (dashData) {
+        if (dashData.tax_rate !== undefined && dashData.tax_rate !== null) {
+          const liveTax = Number(dashData.tax_rate);
+          if (Number.isFinite(liveTax) && liveTax >= 0 && liveTax <= 25 && liveTax !== STATE.taxRate) {
+            STATE.taxRate = liveTax;
+            if (STATE.cart.length > 0 && !STATE.pendingCheckout) {
+              resetQrisConfirmationIfActive();
+              showToast(`Tarif pajak diperbarui menjadi ${liveTax}%. Total keranjang telah disesuaikan.`, 'warning');
+            }
+          }
+        }
+        STATE.dashboard = dashData;
+        setInlineAlert('ov-error-banner', '');
+      }
+
+      STATE.inventory = nextInventory;
+      STATE.inventoryLogs = nextInventoryLogs;
+      STATE.analytics = nextAnalytics;
+      if (analyticsError) {
+        setInlineAlert('rep-error-banner', analyticsError.message, 'error');
+      } else if (canView('reports') && nextAnalytics) {
+        setInlineAlert('rep-error-banner', '');
+      }
+
       STATE.lastSyncedAt = new Date();
       STATE.isOnline = true;
       updateSyncStatusIndicator('ready');
       renderAll();
+      return true;
     } catch (err) {
-      if (err && err.name === 'AbortError') return;
-      if (mySeq !== syncSeq) return;
+      if (err && err.name === 'AbortError') return false;
+      if (mySeq !== syncSeq) return false;
       updateSyncStatusIndicator(navigator.onLine === false ? 'offline' : 'error');
       if (!background) {
         setInlineAlert('ov-error-banner', 'Gagal memuat pembaruan dari server: ' + err.message, 'error');
         showToast('Gagal memuat data dari server: ' + err.message, 'error');
         renderAll();
       }
+      return false;
     } finally {
       if (activeAbortController === controller) {
         STATE.isSyncing = false;
@@ -2654,12 +2883,29 @@
 
   function updateOpnameSummary() {
     const inputs = document.querySelectorAll('[data-opname-input]');
+    let countedCount = 0;
     let diffCount = 0;
     inputs.forEach(input => {
       const sys = Number(input.dataset.opnameSys || 0);
-      const val = Number(input.value);
-      const selisih = (Number.isFinite(val) ? val : sys) - sys;
+      const raw = input.value.trim();
       const badge = document.querySelector(`[data-opname-badge="${input.dataset.opnameInput}"]`);
+      if (raw === '') {
+        if (badge) {
+          badge.className = 'pill';
+          badge.textContent = 'Belum dihitung';
+        }
+        return;
+      }
+      const val = Number(raw);
+      if (!Number.isInteger(val) || val < 0) {
+        if (badge) {
+          badge.className = 'pill pill--bad';
+          badge.textContent = 'Angka tidak valid';
+        }
+        return;
+      }
+      countedCount += 1;
+      const selisih = val - sys;
       if (badge) {
         if (selisih === 0) {
           badge.className = 'pill pill--good';
@@ -2677,7 +2923,7 @@
     });
     const summaryEl = document.getElementById('opname-summary-label');
     if (summaryEl) {
-      summaryEl.textContent = `${diffCount} dari ${inputs.length} item memiliki selisih fisik vs sistem`;
+      summaryEl.textContent = `${countedCount} dari ${inputs.length} item dihitung · ${diffCount} selisih fisik vs sistem`;
     }
   }
 
@@ -2688,7 +2934,7 @@
     const activeMeta = getActiveBranchMeta();
     const subEl = document.getElementById('stock-opname-branch-sub');
     if (subEl) {
-      subEl.textContent = `Cabang Aktif: ${activeMeta.nama_cabang} (${STATE.activeBranch}) · Masukkan stok fisik aktual hasil perhitungan`;
+      subEl.textContent = `Cabang Aktif: ${activeMeta.nama_cabang} (${STATE.activeBranch}) · Isi stok fisik hanya untuk item yang dihitung`;
     }
 
     container.innerHTML = STATE.inventory.map(item => `
@@ -2700,10 +2946,10 @@
         <div class="num" style="font-size:var(--fs-xs);color:var(--muted);">Sistem: <b>${esc(item.stok)}</b></div>
         <div class="opname-row__input-wrap">
           <label for="opname-in-${esc(item.id)}" style="font-size:var(--fs-2xs);color:var(--muted);">Fisik:</label>
-          <input type="number" id="opname-in-${esc(item.id)}" class="opname-row__num" min="0" max="10000" value="${esc(item.stok)}"
+          <input type="number" id="opname-in-${esc(item.id)}" class="opname-row__num" min="0" max="10000" value="" placeholder="—"
                  data-opname-input="${esc(item.id)}" data-opname-sys="${esc(item.stok)}">
         </div>
-        <div><span class="pill pill--good" data-opname-badge="${esc(item.id)}">0 (Sesuai)</span></div>
+        <div><span class="pill" data-opname-badge="${esc(item.id)}">Belum dihitung</span></div>
         <div class="opname-row__reason">
           <input type="text" aria-label="Catatan selisih ${esc(item.nama)}" placeholder="Catatan selisih (opsional)"
                  data-opname-reason="${esc(item.id)}">
@@ -2715,25 +2961,137 @@
     openModal('stock-opname-modal', triggerEl);
   }
 
+  async function openReconciliationModal(triggerEl = null) {
+    const strip = document.getElementById('recon-summary-strip');
+    const container = document.getElementById('recon-items-container');
+    const sub = document.getElementById('recon-modal-sub');
+    if (!container) return;
+    if (sub) {
+      const meta = getActiveBranchMeta();
+      sub.textContent = `Cabang ${meta.nama_cabang} (${STATE.activeBranch}) · Perbandingan saldo stok cabang vs akumulasi buku besar mutasi`;
+    }
+    if (strip) strip.textContent = 'Memeriksa buku besar stok...';
+    container.innerHTML = '<div style="padding:18px;text-align:center;color:var(--muted);font-size:var(--fs-xs);">Memuat data rekonsiliasi...</div>';
+    openModal('stock-reconciliation-modal', triggerEl);
+
+    try {
+      const res = await fetch(`/api/stock/reconciliation?cabang=${encodeURIComponent(STATE.activeBranch)}`);
+      if (redirectIfUnauthorized(res)) return;
+      const payload = await res.json();
+      if (!res.ok || !payload.success || !payload.data) {
+        throw new Error(payload.message || 'Gagal memuat rekonsiliasi stok');
+      }
+      const { total_checked, mismatch_count, items } = payload.data;
+      if (strip) {
+        strip.innerHTML = mismatch_count === 0
+          ? `<b style="color:var(--good);">Semua ${total_checked} item sesuai buku besar mutasi (0 selisih).</b>`
+          : `<b style="color:var(--warn);">${mismatch_count} dari ${total_checked} item memiliki selisih antara saldo aktif dan akumulasi buku besar.</b>`;
+      }
+      if (!items || items.length === 0) {
+        container.innerHTML = '<div style="padding:18px;text-align:center;color:var(--muted);font-size:var(--fs-xs);">Belum ada catatan stok cabang ini.</div>';
+        return;
+      }
+      container.innerHTML = items.map(row => `
+        <div class="ac-row">
+          <div class="ac-row__who">
+            <b>${esc(row.nama_menu)}</b>
+            <small>${esc(row.id_menu)} · ${esc(row.jumlah_log)} log mutasi</small>
+          </div>
+          <div class="ac-row__acc num">Saldo: <b>${esc(row.stok_aktif)}</b></div>
+          <div class="ac-row__cat num">Buku Besar: <b>${esc(row.total_mutasi_log)}</b></div>
+          <div class="ac-row__status">
+            <span class="pill ${row.selisih_audit === 0 ? 'pill--good' : 'pill--warn'}">
+              ${row.selisih_audit === 0 ? 'Sesuai' : `Selisih ${row.selisih_audit > 0 ? '+' : ''}${row.selisih_audit}`}
+            </span>
+          </div>
+        </div>
+      `).join('');
+    } catch (err) {
+      if (strip) strip.textContent = 'Gagal memuat data rekonsiliasi.';
+      container.innerHTML = `<div style="padding:18px;color:var(--bad);font-size:var(--fs-xs);">${esc(err.message)}</div>`;
+    }
+  }
+
   /* ============================================================
      10. EVENT LISTENERS & INTERACTION BINDINGS
      ============================================================ */
-  async function applyBranchSwitch(nextBranch) {
-    if (activeAbortController) {
-      activeAbortController.abort();
-    }
-    syncSeq += 1;
-    STATE.activeBranch = nextBranch;
-    STATE.ordersOffset = 0;
-    sessionStorage.setItem('nomcherry_active_branch', nextBranch);
+  function clearBranchScopedState() {
+    STATE.menus = [];
+    STATE.orders = [];
+    STATE.kitchenQueue = [];
+    STATE.orderMap = new Map();
+    STATE.unfilteredPendingKitchenCount = 0;
+    STATE.ordersPagination = {
+      total: 0,
+      limit: STATE.ordersPageLimit,
+      offset: 0,
+      page: 1,
+      total_pages: 1,
+      has_prev: false,
+      has_next: false
+    };
+    STATE.ordersSummary = {
+      total_orders: 0,
+      pending_kitchen: 0,
+      served_kitchen: 0,
+      gross_total: 0,
+      nett_total: 0,
+      tax_total: 0,
+      discount_total: 0
+    };
+    STATE.inventory = [];
+    STATE.inventoryLogs = [];
+    STATE.dashboard = null;
+    STATE.analytics = null;
+    syncBranchSettingsFormFromMeta(STATE.activeBranch);
+  }
 
-    renderHeaderAndSessionUi();
-    await Promise.all([
-      loadSettings(),
-      syncWithBackend({ background: false })
-    ]);
-    const meta = getActiveBranchMeta();
-    showToast(`Cabang aktif berpindah ke ${meta.nama_cabang} (${nextBranch}).`, 'info');
+  async function applyBranchSwitch(nextBranch) {
+    if (STATE.branchSwitching) return;
+    const prevBranch = STATE.activeBranch;
+    const branchSel = document.getElementById('branch-selector');
+    const mySwitchSeq = ++branchSwitchSeq;
+    STATE.branchSwitching = true;
+    try {
+      if (activeAbortController) {
+        activeAbortController.abort();
+      }
+      syncSeq += 1;
+      STATE.activeBranch = nextBranch;
+      STATE.ordersOffset = 0;
+      clearBranchScopedState();
+      sessionStorage.setItem('nomcherry_active_branch', nextBranch);
+
+      renderAll();
+      const [settingsOk, syncOk] = await Promise.all([
+        loadSettings(),
+        syncWithBackend({ background: false })
+      ]);
+
+      if (mySwitchSeq !== branchSwitchSeq) return;
+
+      if (!settingsOk || !syncOk) {
+        STATE.activeBranch = prevBranch;
+        clearBranchScopedState();
+        sessionStorage.setItem('nomcherry_active_branch', prevBranch);
+        if (branchSel) branchSel.value = prevBranch;
+        renderAll();
+        await Promise.all([
+          loadSettings(),
+          syncWithBackend({ background: false })
+        ]);
+        showToast('Perpindahan cabang dibatalkan karena gagal memuat data cabang tujuan.', 'error');
+        return;
+      }
+
+      const meta = getActiveBranchMeta();
+      showToast(`Cabang aktif berpindah ke ${meta.nama_cabang} (${nextBranch}).`, 'info');
+    } finally {
+      if (mySwitchSeq === branchSwitchSeq) {
+        STATE.branchSwitching = false;
+        renderHeaderAndSessionUi();
+      }
+    }
   }
 
   function applyTheme(themeValue) {
@@ -2752,13 +3110,6 @@
       el.addEventListener('click', (e) => {
         e.preventDefault();
         switchView(el.dataset.view);
-      });
-    });
-
-    document.querySelectorAll('[data-goto-view]').forEach(el => {
-      el.addEventListener('click', (e) => {
-        e.preventDefault();
-        switchView(el.dataset.gotoView);
       });
     });
 
@@ -3005,6 +3356,11 @@
       const selectEl = e.currentTarget;
       const requestedBranch = selectEl.value;
 
+      if (STATE.branchSwitching) {
+        selectEl.value = STATE.activeBranch;
+        return;
+      }
+
       if (STATE.user.peran === 'kasir' && requestedBranch !== STATE.assignedBranch) {
         selectEl.value = STATE.assignedBranch;
         showToast('Kasir terkunci pada cabang tugas yang ditetapkan.', 'warning');
@@ -3121,7 +3477,7 @@
 
     document.querySelectorAll('[data-quick-cash]').forEach(chip => {
       chip.addEventListener('click', () => {
-        const { total } = getCartTotals();
+        const { subtotal, discount, tax, total } = getCartTotals();
         const val = chip.dataset.quickCash === 'exact' ? total : Number(chip.dataset.quickCash);
         STATE.cashManuallyEdited = true;
         const cashEl = document.getElementById('cart-cash-received');
@@ -3178,7 +3534,7 @@
         return;
       }
 
-      const { total } = getCartTotals();
+      const { subtotal, discount, tax, total } = getCartTotals();
       const custName = (document.getElementById('cart-customer-name')?.value || '').trim() || 'Pelanggan Umum';
       const orderType = STATE.orderType || 'Dine-In';
       const tableInput = document.getElementById('cart-table-num');
@@ -3194,6 +3550,14 @@
           tableInput?.focus();
           return;
         }
+      }
+
+      if (orderType === 'Delivery' && !deliveryNote) {
+        const msg = 'Alamat atau catatan pengiriman wajib diisi untuk pesanan Delivery.';
+        setInlineAlert('pos-checkout-alert', msg, 'error');
+        showToast(msg, 'error');
+        deliveryNoteInput?.focus();
+        return;
       }
 
       const method = STATE.payMethod === 'Card' ? 'Debit' : STATE.payMethod;
@@ -3231,9 +3595,10 @@
         nama_pelanggan: custName,
         jenis_pesanan: orderType,
         nomor_meja: orderType === 'Dine-In' ? rawTableNum : '-',
-        catatan: orderType === 'Delivery' ? (deliveryNote || 'Pesanan Delivery') : '',
+        catatan: orderType === 'Delivery' ? deliveryNote : '',
         metode_pembayaran: method,
         diskon: STATE.discount,
+        expected_total: total,
         items: STATE.cart.map(c => ({ id_menu: c.id_menu, jumlah: c.qty }))
       };
 
@@ -3245,7 +3610,14 @@
         requestBody.referensi = edcRef;
       }
 
-      const pending = { key: generateIdempotencyKey(), request: requestBody, total };
+      const cartPreview = STATE.cart.map(c => ({
+        id_menu: c.id_menu,
+        nama_menu: c.nama_menu,
+        harga: c.harga,
+        qty: c.qty
+      }));
+      const frozenTotals = { subtotal, discount, tax, total, taxRate: STATE.taxRate };
+      const pending = { key: generateIdempotencyKey(), request: requestBody, total, cartPreview, frozenTotals };
       try {
         sessionStorage.setItem(pendingCheckoutStorageKey(), JSON.stringify(pending));
       } catch (err) {
@@ -3257,7 +3629,10 @@
     });
 
     async function submitPendingCheckout(checkoutBtn) {
-      const { key, request } = STATE.pendingCheckout;
+      const { key, request, total: savedPendingTotal } = STATE.pendingCheckout;
+      const requestToSend = (request && request.expected_total === undefined && Number.isFinite(Number(savedPendingTotal)))
+        ? { ...request, expected_total: Number(savedPendingTotal) }
+        : request;
       setInlineAlert('pos-checkout-alert', '');
       STATE.checkoutSubmitting = true;
       checkoutBtn.disabled = true;
@@ -3273,7 +3648,7 @@
             'Content-Type': 'application/json',
             'Idempotency-Key': key
           },
-          body: JSON.stringify(request)
+          body: JSON.stringify(requestToSend)
         });
 
         if (redirectIfUnauthorized(res)) return;
@@ -3281,9 +3656,19 @@
         const payload = await res.json();
         if (!res.ok || !payload.success || !payload.data) {
           const errMsg = payload.message || 'Transaksi gagal diproses oleh server.';
-          if (res.status === 400 || res.status === 404) {
+          const isDefinitiveClientOrConflict =
+            res.status === 400 ||
+            res.status === 403 ||
+            res.status === 404 ||
+            (res.status === 409 && ['STOCK_CHANGED', 'PRICE_OR_TAX_CHANGED', 'IDEMPOTENCY_CONFLICT'].includes(payload.code));
+
+          if (isDefinitiveClientOrConflict) {
             clearPendingCheckout();
-            if (payload.code === 'STOCK_CHANGED' || payload.code === 'STOCK_EXPIRED' || payload.code === 'OUT_OF_STOCK') {
+            if (payload.code === 'PRICE_OR_TAX_CHANGED') {
+              const qrisCheck = document.getElementById('qris-confirm-check');
+              if (qrisCheck) qrisCheck.checked = false;
+            }
+            if (res.status === 409 || ['STOCK_CHANGED', 'STOCK_EXPIRED', 'OUT_OF_STOCK', 'PRICE_OR_TAX_CHANGED'].includes(payload.code)) {
               await syncWithBackend({ background: false });
             }
           }
@@ -3304,17 +3689,16 @@
         renderCart();
       }
 
-      // Confirmed success: clear cart & idempotency token
+      // Confirmed success: clear cart, promo & idempotency token
       clearPendingCheckout();
       STATE.cart = [];
       STATE.cashManuallyEdited = false;
+      STATE.lastDineInTable = '';
+      resetDiscountUi();
       const custInput = document.getElementById('cart-customer-name');
       if (custInput) custInput.value = 'Pelanggan Umum';
-      if (request.jenis_pesanan === 'Dine-In') {
-        STATE.lastDineInTable = 'Meja 04';
-        const tableInput = document.getElementById('cart-table-num');
-        if (tableInput) tableInput.value = 'Meja 04';
-      }
+      const tableInput = document.getElementById('cart-table-num');
+      if (tableInput) tableInput.value = '';
       const deliveryNoteInput = document.getElementById('cart-delivery-note');
       if (deliveryNoteInput) deliveryNoteInput.value = '';
       const qrisCheck = document.getElementById('qris-confirm-check');
@@ -3367,6 +3751,13 @@
 
     // Delegated Clicks
     document.addEventListener('click', async (e) => {
+      const gotoBtn = e.target.closest('[data-goto-view]');
+      if (gotoBtn) {
+        e.preventDefault();
+        switchView(gotoBtn.dataset.gotoView);
+        return;
+      }
+
       const addCard = e.target.closest('[data-add-menu]');
       if (addCard) {
         addToCart(addCard.dataset.addMenu);
@@ -3471,6 +3862,7 @@
         const m = STATE.menus.find(x => x.id_menu === editMenuBtn.dataset.editMenu);
         if (m) {
           setInlineAlert('menu-modal-error', '');
+          STATE.editingMenuOriginalStock = m.stok;
           document.getElementById('menu-modal-title').textContent = 'Edit Menu Kafe';
           document.getElementById('crud-menu-id').value = m.id_menu;
           document.getElementById('crud-menu-name').value = m.nama_menu;
@@ -3478,12 +3870,36 @@
           document.getElementById('crud-menu-price').value = m.harga;
           document.getElementById('crud-menu-stock').value = m.stok;
           const minStockEl = document.getElementById('crud-menu-min-stock');
-          if (minStockEl) minStockEl.value = m.min_stok ?? 5;
+          if (minStockEl) minStockEl.value = m.min_stok ?? STATE.lowStockThreshold;
           const expEl = document.getElementById('crud-menu-exp');
           if (expEl) expEl.value = m.tanggal_kadaluarsa || '';
           document.getElementById('crud-menu-img').value = m.gambar || '';
           document.getElementById('crud-menu-desc').value = m.deskripsi || '';
           openModal('menu-crud-modal', editMenuBtn);
+        }
+        return;
+      }
+
+      const activateMenuBtn = e.target.closest('[data-activate-menu]');
+      if (activateMenuBtn) {
+        const m = STATE.menus.find(x => x.id_menu === activateMenuBtn.dataset.activateMenu);
+        if (!m) return;
+        try {
+          const res = await fetch('/api/menu/' + encodeURIComponent(m.id_menu), {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ is_available: 1, id_cabang: STATE.activeBranch })
+          });
+          if (redirectIfUnauthorized(res)) return;
+          const data = await res.json();
+          if (!res.ok || !data.success) {
+            showToast(data.message || 'Gagal mengaktifkan kembali menu.', 'error');
+            return;
+          }
+          await syncWithBackend({ background: false });
+          showToast(`Menu "${m.nama_menu}" diaktifkan kembali.`, 'success');
+        } catch (err) {
+          showToast('Gagal mengaktifkan menu: ' + err.message, 'error');
         }
         return;
       }
@@ -3587,11 +4003,19 @@
       renderCatalogView();
     });
 
+    document.getElementById('catalog-status-select')?.addEventListener('change', (e) => {
+      STATE.catalogStatus = e.target.value || 'active';
+      renderCatalogView();
+    });
+
     document.getElementById('add-menu-btn')?.addEventListener('click', (e) => {
       setInlineAlert('menu-modal-error', '');
+      STATE.editingMenuOriginalStock = null;
       document.getElementById('menu-modal-title').textContent = 'Tambah Menu Baru';
       document.getElementById('menu-crud-form').reset();
       document.getElementById('crud-menu-id').value = '';
+      const minStockEl = document.getElementById('crud-menu-min-stock');
+      if (minStockEl) minStockEl.value = String(STATE.lowStockThreshold ?? 5);
       openModal('menu-crud-modal', e.currentTarget);
     });
 
@@ -3612,12 +4036,21 @@
         nama_menu: document.getElementById('crud-menu-name').value.trim(),
         kategori: document.getElementById('crud-menu-cat').value,
         harga: Number.isFinite(rawPrice) ? rawPrice : 0,
-        stok: Number.isFinite(rawStock) ? rawStock : 0,
-        min_stok: minStockEl && minStockEl.value !== '' ? Number(minStockEl.value) : 5,
+        min_stok: minStockEl && minStockEl.value !== '' ? Number(minStockEl.value) : (STATE.lowStockThreshold ?? 5),
         tanggal_kadaluarsa: expEl && expEl.value ? expEl.value : null,
         gambar: document.getElementById('crud-menu-img').value.trim() || 'assets/logo.png',
         deskripsi: document.getElementById('crud-menu-desc').value.trim()
       };
+
+      const parsedStock = Number.isFinite(rawStock) ? rawStock : 0;
+      if (!id) {
+        payload.stok = parsedStock;
+      } else if (STATE.editingMenuOriginalStock === null || parsedStock !== STATE.editingMenuOriginalStock) {
+        payload.stok = parsedStock;
+        if (STATE.editingMenuOriginalStock !== null) {
+          payload.expected_stok = STATE.editingMenuOriginalStock;
+        }
+      }
 
       try {
         const res = await fetch(id ? '/api/menu/' + encodeURIComponent(id) : '/api/menu', {
@@ -3633,6 +4066,9 @@
           const msg = data.message || 'Gagal menyimpan menu.';
           setInlineAlert('menu-modal-error', msg, 'error');
           showToast(msg, 'error');
+          if (res.status === 409) {
+            await syncWithBackend({ background: false });
+          }
           return;
         }
 
@@ -3667,21 +4103,31 @@
       renderInventoryView();
     });
 
+    let invLogSearchDebounce = null;
     document.querySelectorAll('#inv-log-type-chips button').forEach(btn => {
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', async () => {
         document.querySelectorAll('#inv-log-type-chips button').forEach(b => {
           b.classList.toggle('is-active', b === btn);
           b.setAttribute('aria-pressed', b === btn ? 'true' : 'false');
         });
         STATE.invLogType = btn.dataset.logType;
-        renderInventoryLogs();
+        await syncWithBackend({ background: false });
       });
     });
 
     document.getElementById('inv-log-search-input')?.addEventListener('input', (e) => {
       STATE.invLogSearch = e.target.value;
-      renderInventoryLogs();
+      if (invLogSearchDebounce) clearTimeout(invLogSearchDebounce);
+      invLogSearchDebounce = setTimeout(() => {
+        syncWithBackend({ background: false });
+      }, 240);
     });
+
+    document.getElementById('stock-reconciliation-btn')?.addEventListener('click', (e) => {
+      openReconciliationModal(e.currentTarget);
+    });
+    document.getElementById('close-recon-modal-btn')?.addEventListener('click', () => closeModal('stock-reconciliation-modal'));
+    document.getElementById('close-recon-modal-btn-2')?.addEventListener('click', () => closeModal('stock-reconciliation-modal'));
 
     document.getElementById('adj-movement-type')?.addEventListener('change', () => {
       const id = document.getElementById('adj-menu-id').value;
@@ -3701,6 +4147,7 @@
 
     document.getElementById('stock-adjust-form')?.addEventListener('submit', async (e) => {
       e.preventDefault();
+      if (STATE.stockAdjustSubmitting) return;
       setInlineAlert('adj-modal-error', '');
       const id_menu = document.getElementById('adj-menu-id').value;
       const jenis = document.getElementById('adj-movement-type').value;
@@ -3708,7 +4155,10 @@
       const min_stok = Number(document.getElementById('adj-min-stock').value);
       const tanggal_kadaluarsa = document.getElementById('adj-exp-date').value.trim();
       const keterangan = document.getElementById('adj-reason').value.trim();
+      const submitBtn = document.getElementById('submit-stock-adjust-btn');
 
+      STATE.stockAdjustSubmitting = true;
+      if (submitBtn) submitBtn.disabled = true;
       try {
         const res = await fetch('/api/stock/adjust', {
           method: 'POST',
@@ -3737,6 +4187,9 @@
       } catch (err) {
         setInlineAlert('adj-modal-error', 'Gagal menghubungi server: ' + err.message, 'error');
         showToast('Gagal menyimpan perubahan stok: ' + err.message, 'error');
+      } finally {
+        STATE.stockAdjustSubmitting = false;
+        if (submitBtn) submitBtn.disabled = false;
       }
     });
 
@@ -3760,16 +4213,37 @@
 
     document.getElementById('stock-opname-form')?.addEventListener('submit', async (e) => {
       e.preventDefault();
+      if (STATE.stockOpnameSubmitting) return;
       const catatan = document.getElementById('opname-general-note').value.trim();
       const items = [];
+      let invalidCount = false;
       document.querySelectorAll('[data-opname-input]').forEach(input => {
+        const raw = input.value.trim();
+        if (raw === '') return;
+        const stok_fisik = Number(raw);
+        if (!Number.isInteger(stok_fisik) || stok_fisik < 0 || stok_fisik > 100000) {
+          invalidCount = true;
+          return;
+        }
         const id_menu = input.dataset.opnameInput;
-        const stok_fisik = Number(input.value);
+        const expected_stok_sistem = Number(input.dataset.opnameSys);
         const reasonEl = document.querySelector(`[data-opname-reason="${id_menu}"]`);
         const keterangan = reasonEl ? reasonEl.value.trim() : '';
-        items.push({ id_menu, stok_fisik, keterangan });
+        items.push({ id_menu, stok_fisik, expected_stok_sistem, keterangan });
       });
 
+      if (invalidCount) {
+        showToast('Jumlah stok fisik opname harus berupa angka bulat >= 0.', 'error');
+        return;
+      }
+      if (items.length === 0) {
+        showToast('Isi minimal satu item yang telah dihitung fisiknya sebelum menyimpan Stock Opname.', 'warning');
+        return;
+      }
+
+      const submitBtn = document.getElementById('submit-opname-btn');
+      STATE.stockOpnameSubmitting = true;
+      if (submitBtn) submitBtn.disabled = true;
       try {
         const res = await fetch('/api/stock/opname', {
           method: 'POST',
@@ -3784,6 +4258,10 @@
         const data = await res.json();
         if (!res.ok || !data.success) {
           showToast(data.message || 'Gagal menyimpan hasil Stock Opname.', 'error');
+          if (res.status === 409) {
+            closeModal('stock-opname-modal');
+            await syncWithBackend({ background: false });
+          }
           return;
         }
         closeModal('stock-opname-modal');
@@ -3791,6 +4269,9 @@
         showToast(data.message, 'success');
       } catch (err) {
         showToast('Gagal menyimpan Stock Opname: ' + err.message, 'error');
+      } finally {
+        STATE.stockOpnameSubmitting = false;
+        if (submitBtn) submitBtn.disabled = false;
       }
     });
 
@@ -3808,11 +4289,15 @@
 
     document.getElementById('bulk-restock-form')?.addEventListener('submit', async (e) => {
       e.preventDefault();
+      if (STATE.bulkRestockSubmitting) return;
       const target = document.getElementById('bulk-restock-target').value;
       const jumlah = Number(document.getElementById('bulk-restock-qty').value);
       const tanggal_kadaluarsa = document.getElementById('bulk-restock-exp').value.trim();
       const keterangan = document.getElementById('bulk-restock-note').value.trim();
+      const submitBtn = document.getElementById('submit-bulk-restock-btn');
 
+      STATE.bulkRestockSubmitting = true;
+      if (submitBtn) submitBtn.disabled = true;
       try {
         const res = await fetch('/api/stock/restock-all', {
           method: 'POST',
@@ -3836,6 +4321,9 @@
         showToast(data.message, 'success');
       } catch (err) {
         showToast('Gagal melakukan restock massal: ' + err.message, 'error');
+      } finally {
+        STATE.bulkRestockSubmitting = false;
+        if (submitBtn) submitBtn.disabled = false;
       }
     });
 
@@ -3866,18 +4354,24 @@
       await syncWithBackend({ background: false });
     });
 
-    const triggerCsvExport = () => {
+    const triggerCsvExport = (useOverviewPeriod = false) => {
       const params = new URLSearchParams({
         cabang: STATE.activeBranch,
         format: 'csv'
       });
-      if (STATE.reportsDateStart) params.set('date_start', STATE.reportsDateStart);
-      if (STATE.reportsDateEnd) params.set('date_end', STATE.reportsDateEnd);
+      if (useOverviewPeriod) {
+        const period = STATE.dashboard && STATE.dashboard.period;
+        if (period && period.date_start) params.set('date_start', period.date_start);
+        if (period && period.date_end) params.set('date_end', period.date_end);
+      } else {
+        if (STATE.reportsDateStart) params.set('date_start', STATE.reportsDateStart);
+        if (STATE.reportsDateEnd) params.set('date_end', STATE.reportsDateEnd);
+      }
       window.location.href = `/api/reports/sales?${params.toString()}`;
       showToast('Mengunduh laporan penjualan CSV...', 'info');
     };
-    document.getElementById('export-csv-btn')?.addEventListener('click', triggerCsvExport);
-    document.getElementById('reports-export-csv-btn')?.addEventListener('click', triggerCsvExport);
+    document.getElementById('export-csv-btn')?.addEventListener('click', () => triggerCsvExport(true));
+    document.getElementById('reports-export-csv-btn')?.addEventListener('click', () => triggerCsvExport(false));
 
     // Receipt Modal Close & Print
     document.getElementById('close-receipt-btn')?.addEventListener('click', () => closeModal('receipt-modal'));
@@ -3925,9 +4419,16 @@
           return;
         }
         document.getElementById('password-change-form').reset();
+        const wasMustChange = Boolean(STATE.user.must_change_password);
         STATE.user.must_change_password = false;
         localStorage.setItem('nomcherry_session', JSON.stringify(STATE.user));
         syncMustChangePasswordUi();
+        if (wasMustChange) {
+          await Promise.all([
+            loadAdminUsers(),
+            syncWithBackend({ background: false })
+          ]);
+        }
         setInlineAlert('pwd-form-alert', 'Kata sandi berhasil diperbarui. Sesi di perangkat lain telah dicabut.', 'good');
         showToast('Kata sandi berhasil diperbarui.', 'success');
       } catch (err) {
@@ -3988,6 +4489,32 @@
     document.getElementById('close-user-reset-btn')?.addEventListener('click', () => closeModal('user-reset-pwd-modal'));
     document.getElementById('cancel-user-reset-btn')?.addEventListener('click', () => closeModal('user-reset-pwd-modal'));
 
+    document.getElementById('admin-users-list')?.addEventListener('change', async (e) => {
+      const branchSelect = e.target.closest('[data-change-user-branch]');
+      if (!branchSelect) return;
+      const userId = branchSelect.dataset.changeUserBranch;
+      const nextBranch = branchSelect.value;
+      try {
+        const res = await fetch(`/api/users/${encodeURIComponent(userId)}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id_cabang: nextBranch })
+        });
+        if (redirectIfUnauthorized(res)) return;
+        const data = await res.json();
+        if (!res.ok || !data.success) {
+          showToast(data.message || 'Gagal memperbarui cabang tugas pengguna.', 'error');
+          await loadAdminUsers();
+          return;
+        }
+        await loadAdminUsers();
+        showToast(`Cabang tugas @${data.data.username} dipindahkan ke ${nextBranch}.`, 'success');
+      } catch (err) {
+        showToast('Gagal memperbarui cabang pengguna: ' + err.message, 'error');
+        await loadAdminUsers();
+      }
+    });
+
     document.getElementById('admin-users-list')?.addEventListener('click', async (e) => {
       const resetBtn = e.target.closest('[data-reset-user]');
       if (resetBtn) {
@@ -3998,6 +4525,41 @@
         document.getElementById('reset-target-user-id').value = userId;
         document.getElementById('reset-target-user-label').textContent = `@${uname} (${userId})`;
         openModal('user-reset-pwd-modal', resetBtn);
+        return;
+      }
+
+      const toggleBtn = e.target.closest('[data-toggle-user-active]');
+      if (toggleBtn) {
+        const userId = toggleBtn.dataset.toggleUserActive;
+        const nextActive = toggleBtn.dataset.nextActive === '1';
+        const uname = toggleBtn.dataset.username || userId;
+        const confirmed = await openConfirmDialog({
+          title: nextActive ? 'Aktifkan Kembali Akun?' : 'Nonaktifkan Akun Pengguna?',
+          message: nextActive
+            ? `Aktifkan kembali akses login untuk @${uname}?`
+            : `Nonaktifkan akun @${uname}? Sesi aktifnya akan dicabut dan riwayat transaksi tetap terjaga.`,
+          confirmLabel: nextActive ? 'Aktifkan' : 'Nonaktifkan',
+          cancelLabel: 'Batal',
+          triggerEl: toggleBtn
+        });
+        if (!confirmed) return;
+        try {
+          const res = await fetch(`/api/users/${encodeURIComponent(userId)}`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ is_active: nextActive ? 1 : 0 })
+          });
+          if (redirectIfUnauthorized(res)) return;
+          const data = await res.json();
+          if (!res.ok || !data.success) {
+            showToast(data.message || 'Gagal mengubah status akun.', 'error');
+            return;
+          }
+          await loadAdminUsers();
+          showToast(data.message, 'success');
+        } catch (err) {
+          showToast('Gagal mengubah status akun: ' + err.message, 'error');
+        }
         return;
       }
 
@@ -4112,7 +4674,13 @@
           showToast(data.message || 'Gagal menyimpan konfigurasi.', 'error');
           return;
         }
-        STATE.taxRate = Number(data.data.tax_rate);
+        const nextSavedTax = Number(data.data.tax_rate);
+        if (Number.isFinite(nextSavedTax) && nextSavedTax !== STATE.taxRate) {
+          STATE.taxRate = nextSavedTax;
+          if (STATE.cart.length > 0 && !STATE.pendingCheckout) {
+            resetQrisConfirmationIfActive();
+          }
+        }
         await loadBranches();
         await loadSettings();
         renderAll();
@@ -4180,8 +4748,7 @@
      11. BOOTSTRAP APPLICATION
      ============================================================ */
   const savedTheme = localStorage.getItem('nomcherry_theme');
-  const preferredDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
-  applyTheme(savedTheme === 'dark' || savedTheme === 'light' ? savedTheme : (preferredDark ? 'dark' : 'light'));
+  applyTheme(savedTheme === 'dark' || savedTheme === 'light' ? savedTheme : 'dark');
 
   (async function boot() {
     const sessionUser = await ensureSession();
@@ -4195,9 +4762,14 @@
     bindEvents();
 
     if (STATE.user.must_change_password) {
+      await loadSettings();
       switchView('settings');
       requestAnimationFrame(() => document.getElementById('pwd-current')?.focus());
-    } else if (STATE.pendingCheckout) {
+      scheduleBackgroundPoll();
+      return;
+    }
+
+    if (STATE.pendingCheckout) {
       switchView('pos');
       renderCart();
     } else {

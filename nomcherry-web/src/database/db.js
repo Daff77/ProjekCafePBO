@@ -12,15 +12,16 @@ const dateService = require('../services/dateService');
 const { isDemoMode, resolveDatabasePath, legacyDatabasePath } = require('../config/databasePath');
 
 const dbPath = resolveDatabasePath();
-if (!process.env.NOMCHERRY_DB) {
-    if (!isDemoMode() && !fs.existsSync(dbPath) && fs.existsSync(legacyDatabasePath)) {
-        throw new Error('Database lama ditemukan. Hentikan server lama lalu jalankan npm run db:migrate untuk mempertahankan data, atau tetapkan NOMCHERRY_DB ke file lain untuk instalasi baru.');
-    }
+if (!process.env.NOMCHERRY_DB && !isDemoMode() && !fs.existsSync(dbPath) && fs.existsSync(legacyDatabasePath)) {
+    throw new Error('Database lama ditemukan. Hentikan server lama lalu jalankan npm run db:migrate untuk mempertahankan data, atau tetapkan NOMCHERRY_DB ke file lain untuk instalasi baru.');
+}
+if (dbPath !== ':memory:') {
     fs.mkdirSync(path.dirname(dbPath), { recursive: true });
 }
 const db = new DatabaseSync(dbPath);
 
 db.exec('PRAGMA journal_mode = WAL;');
+db.exec('PRAGMA busy_timeout = 5000;');
 db.exec('PRAGMA foreign_keys = ON;');
 
 function initDatabase() {
@@ -45,6 +46,7 @@ function initDatabase() {
             peran TEXT NOT NULL CHECK(peran IN ('admin', 'kasir', 'manager', 'owner')),
             id_cabang TEXT,
             must_change_password INTEGER DEFAULT 0,
+            is_active INTEGER DEFAULT 1,
             FOREIGN KEY (id_cabang) REFERENCES cabang(id_cabang)
         );
     `);
@@ -260,6 +262,9 @@ function initDatabase() {
     bootstrapProductionAdminFromEnv();
 
     if (isDemoMode()) {
+        if (process.env.NODE_ENV === 'production') {
+            throw new Error('Mode demo (SEED_DEMO_DATA=true) dilarang saat NODE_ENV=production.');
+        }
         seedDemoData();
     } else {
         migratePlaintextPasswords();
@@ -279,6 +284,9 @@ function addColumnIfMissing(tableName, columnName, definitionSql) {
 function migrateSchema() {
     // pengguna columns
     addColumnIfMissing('pengguna', 'must_change_password', 'INTEGER DEFAULT 0');
+    if (addColumnIfMissing('pengguna', 'is_active', 'INTEGER DEFAULT 1')) {
+        db.exec('UPDATE pengguna SET is_active = 1 WHERE is_active IS NULL');
+    }
 
     // pesanan columns
     if (addColumnIfMissing('pesanan', 'status_dapur', "TEXT DEFAULT 'pending'")) {
@@ -422,8 +430,8 @@ function bootstrapProductionAdminFromEnv() {
         return false;
     }
 
-    if (password.length < 8) {
-        console.warn('[bootstrap] BOOTSTRAP_ADMIN_PASSWORD ditolak karena kurang dari 8 karakter.');
+    if (password.length < 8 || password.length > 256) {
+        console.warn('[bootstrap] BOOTSTRAP_ADMIN_PASSWORD ditolak karena panjang tidak valid (8–256 karakter).');
         return false;
     }
 
@@ -454,6 +462,11 @@ function ensureLegacyBranchInventoryMigrated() {
         INSERT OR IGNORE INTO stok_cabang (id_cabang, id_menu, stok, min_stok, tanggal_kadaluarsa, menu_stok_snapshot, updated_at)
         VALUES (?, ?, ?, ?, ?, ?, ?)
     `);
+    const countLedgerStmt = db.prepare('SELECT COUNT(*) AS cnt FROM stok WHERE id_cabang = ? AND id_menu = ?');
+    const insertOpeningLog = db.prepare(`
+        INSERT INTO stok (id_stok, id_menu, id_cabang, id_pengguna, tanggal, jenis, stok_awal, perubahan, stok_sisa, tanggal_kadaluarsa, keterangan)
+        VALUES (?, ?, ?, NULL, ?, 'MASUK', 0, ?, ?, ?, ?)
+    `);
     const latestExpiryStmt = db.prepare(`
         SELECT tanggal_kadaluarsa FROM stok
         WHERE id_menu = ? AND (id_cabang = ? OR id_cabang IS NULL) AND tanggal_kadaluarsa IS NOT NULL
@@ -467,15 +480,29 @@ function ensureLegacyBranchInventoryMigrated() {
             // Only allocate legacy menu.stok to its owner branch if no stok_cabang rows existed yet; other branches get 0.
             const initialStok = (!hasAnyRow && branch.id_cabang === menu.id_cabang) ? menu.stok : 0;
             const expRow = latestExpiryStmt.get(menu.id_menu, branch.id_cabang);
-            insertBranchStock.run(
+            const expValue = expRow ? expRow.tanggal_kadaluarsa : null;
+            const insertRes = insertBranchStock.run(
                 branch.id_cabang,
                 menu.id_menu,
                 initialStok,
-                menu.min_stok || 5,
-                expRow ? expRow.tanggal_kadaluarsa : null,
+                Number.isInteger(menu.min_stok) ? menu.min_stok : 5,
+                expValue,
                 menu.stok,
                 nowIso
             );
+            if (insertRes.changes > 0 && initialStok > 0 && countLedgerStmt.get(branch.id_cabang, menu.id_menu).cnt === 0) {
+                const stkId = 'STKMIG' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+                insertOpeningLog.run(
+                    stkId,
+                    menu.id_menu,
+                    branch.id_cabang,
+                    nowIso,
+                    initialStok,
+                    initialStok,
+                    expValue,
+                    'Saldo awal migrasi inventori cabang'
+                );
+            }
         }
     }
 }
@@ -532,7 +559,7 @@ function seedDemoData() {
                     branch.id_cabang,
                     menu.id_menu,
                     menu.stok,
-                    menu.min_stok || 5,
+                    Number.isInteger(menu.min_stok) ? menu.min_stok : 5,
                     expDate,
                     menu.stok,
                     nowIso
@@ -716,7 +743,7 @@ function syncBranchStockRow(id_cabang, id_menu) {
         db.prepare(`
             INSERT OR IGNORE INTO stok_cabang (id_cabang, id_menu, stok, min_stok, tanggal_kadaluarsa, menu_stok_snapshot, updated_at)
             VALUES (?, ?, ?, ?, ?, ?, ?)
-        `).run(branchId, id_menu, initialStok, menu.min_stok || 5, expRow ? expRow.tanggal_kadaluarsa : null, menu.stok, nowIso);
+        `).run(branchId, id_menu, initialStok, Number.isInteger(menu.min_stok) ? menu.min_stok : 5, expRow ? expRow.tanggal_kadaluarsa : null, menu.stok, nowIso);
         row = db.prepare('SELECT * FROM stok_cabang WHERE id_cabang = ? AND id_menu = ?').get(branchId, id_menu);
     }
 
@@ -753,7 +780,7 @@ function applyBranchStockChange({ id_cabang, id_menu, stokBaru, minStok, tanggal
     const nextExp = tanggalKadaluarsa !== undefined ? tanggalKadaluarsa : currentRow.tanggal_kadaluarsa;
     const nowIso = dateService.nowIso();
 
-    db.prepare('UPDATE menu SET stok = ?, min_stok = ? WHERE id_menu = ?').run(nextMenuStok, nextMinStok, id_menu);
+    db.prepare('UPDATE menu SET stok = ? WHERE id_menu = ?').run(nextMenuStok, id_menu);
     db.prepare(`
         UPDATE stok_cabang
         SET stok = ?, min_stok = ?, tanggal_kadaluarsa = ?, menu_stok_snapshot = ?, updated_at = ?

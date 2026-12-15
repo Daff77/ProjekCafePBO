@@ -117,6 +117,7 @@ function getSessionUser(req) {
     const user = db.get(
         `SELECT p.id_pengguna, p.nama_pengguna, p.username, p.peran, p.id_cabang,
                 COALESCE(p.must_change_password, 0) AS must_change_password,
+                COALESCE(p.is_active, 1) AS is_active,
                 c.nama_cabang, c.alamat AS alamat_cabang, c.no_telp AS no_telp_cabang,
                 s.session_id AS current_session_id, s.expires_at, s.revoked_at
          FROM sessions s
@@ -127,6 +128,7 @@ function getSessionUser(req) {
     );
 
     if (!user) return null;
+    if (!user.is_active) return null;
     if (user.revoked_at) return null;
     if (new Date(user.expires_at).getTime() <= Date.now()) return null;
 
@@ -233,12 +235,11 @@ function requireAuth(req, res, next) {
     }
     req.user = user;
 
-    if (
-        Boolean(user.must_change_password) &&
-        ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method) &&
-        req.path !== '/auth/change-password' &&
-        req.path !== '/auth/logout'
-    ) {
+    const isAllowedDuringPasswordRotation =
+        (req.method === 'GET' && ['/auth/session', '/branches', '/settings'].includes(req.path)) ||
+        (req.method === 'POST' && ['/auth/change-password', '/auth/logout'].includes(req.path));
+
+    if (Boolean(user.must_change_password) && !isAllowedDuringPasswordRotation) {
         return res.status(403).json({
             success: false,
             code: 'PASSWORD_CHANGE_REQUIRED',

@@ -81,6 +81,7 @@ router.post('/auth/change-password', authController.changePassword);
 // 1. Users (admin only)
 router.get('/users', requireRoles('admin'), authController.getUsers);
 router.post('/users', requireRoles('admin'), authController.createUser);
+router.patch('/users/:id', requireRoles('admin'), authController.updateUser);
 router.post('/users/:id/reset-password', requireRoles('admin'), authController.resetUserPassword);
 router.delete('/users/:id', requireRoles('admin'), authController.deleteUser);
 

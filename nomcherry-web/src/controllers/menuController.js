@@ -5,6 +5,7 @@
 
 const db = require('../database/db');
 const dateService = require('../services/dateService');
+const settingsService = require('../services/settingsService');
 const { resolveAuthorizedBranch } = require('../services/authService');
 
 const VALID_CATEGORIES = ['Makanan', 'Minuman', 'Dessert', 'Snack'];
@@ -15,11 +16,13 @@ function serverError(res, err, context) {
 }
 
 function parsePrice(value) {
+    if (value === null || value === '' || typeof value === 'boolean') return null;
     const price = Number(value);
     return Number.isFinite(price) && price >= 0 ? price : null;
 }
 
 function parseStock(value) {
+    if (value === null || value === '' || typeof value === 'boolean') return null;
     const stock = Number(value);
     return Number.isInteger(stock) && stock >= 0 ? stock : null;
 }
@@ -48,13 +51,8 @@ function validateImageUrl(rawUrl, fallback = 'assets/logo.png') {
 }
 
 function nextMenuId() {
-    const allMenus = db.query('SELECT id_menu FROM menu');
-    let maxId = 0;
-    allMenus.forEach(m => {
-        const num = parseInt(m.id_menu.replace('MNU', ''), 10);
-        if (!isNaN(num) && num > maxId) maxId = num;
-    });
-    return 'MNU' + String(maxId + 1).padStart(3, '0');
+    const row = db.get("SELECT COALESCE(MAX(CAST(SUBSTR(id_menu, 4) AS INTEGER)), 0) AS max_id FROM menu WHERE id_menu GLOB 'MNU[0-9]*'");
+    return 'MNU' + String((row ? row.max_id : 0) + 1).padStart(3, '0');
 }
 
 exports.getAll = (req, res) => {
@@ -164,7 +162,9 @@ exports.create = (req, res) => {
         const name = typeof nama_menu === 'string' ? nama_menu.trim() : '';
         const price = parsePrice(harga);
         const stock = stok === undefined || stok === null ? 0 : parseStock(stok);
-        const minStock = min_stok === undefined || min_stok === null ? 5 : parseStock(min_stok);
+        const minStock = (min_stok === undefined || min_stok === null || String(min_stok).trim() === '')
+            ? settingsService.getLowStockThreshold()
+            : parseStock(min_stok);
         const category = kategori || 'Minuman';
 
         if (!name || price === null || stock === null || minStock === null) {
@@ -211,11 +211,10 @@ exports.create = (req, res) => {
         }
 
         const primaryBranchStock = allocationMap.has(branchId) ? allocationMap.get(branchId) : 0;
-        const newId = nextMenuId();
         const activeUserId = (req.user && req.user.id_pengguna) || 'USR001';
         const expDate = expValidation.value;
-
-        db.transaction(() => {
+        const stockResult = db.transaction(() => {
+            const newId = nextMenuId();
             const nowIso = dateService.nowIso();
             db.run(
                 `INSERT INTO menu (id_menu, nama_menu, harga, stok, min_stok, kategori, deskripsi, gambar, id_cabang, is_available)
@@ -261,13 +260,14 @@ exports.create = (req, res) => {
                     );
                 }
             });
+            return newId;
         });
 
         return res.json({
             success: true,
             message: 'Menu berhasil ditambahkan',
             data: {
-                id_menu: newId,
+                id_menu: stockResult,
                 nama_menu: name,
                 harga: price,
                 stok: primaryBranchStock,
@@ -285,7 +285,7 @@ exports.update = (req, res) => {
     try {
         const { id } = req.params;
         const body = req.body || {};
-        const { nama_menu, harga, stok, min_stok, kategori, deskripsi, gambar, is_available, id_cabang, tanggal_kadaluarsa } = body;
+        const { nama_menu, harga, stok, expected_stok, min_stok, kategori, deskripsi, gambar, is_available, id_cabang, tanggal_kadaluarsa } = body;
 
         const existing = db.get('SELECT * FROM menu WHERE id_menu = ?', [id]);
         if (!existing) {
@@ -299,21 +299,21 @@ exports.update = (req, res) => {
             }
         }
 
-        const activeBranchId = id_cabang || (req.user && req.user.id_cabang) || existing.id_cabang || 'CBG001';
-        if (!db.get('SELECT id_cabang FROM cabang WHERE id_cabang = ?', [activeBranchId])) {
-            return res.status(400).json({ success: false, message: 'Cabang tidak ditemukan' });
+        const resolved = resolveAuthorizedBranch(
+            req,
+            id_cabang || (req.user && req.user.id_cabang) || existing.id_cabang || 'CBG001'
+        );
+        if (resolved.errorStatus) {
+            return res.status(resolved.errorStatus).json({ success: false, message: resolved.errorMessage });
         }
-
-        const branchStock = db.syncBranchStockRow(activeBranchId, id);
-        const existingBranchStok = branchStock ? branchStock.stok : existing.stok;
-        const existingMinStok = branchStock ? branchStock.min_stok : (existing.min_stok ?? 5);
+        const activeBranchId = resolved.branchId;
 
         const newNama = nama_menu !== undefined
             ? (typeof nama_menu === 'string' ? nama_menu.trim() : '')
             : existing.nama_menu;
         const newHarga = harga !== undefined ? parsePrice(harga) : existing.harga;
-        const newStok = stok !== undefined ? parseStock(stok) : existingBranchStok;
-        const newMinStok = min_stok !== undefined ? parseStock(min_stok) : existingMinStok;
+        const parsedStok = stok !== undefined ? parseStock(stok) : undefined;
+        const parsedMinStok = min_stok !== undefined ? parseStock(min_stok) : undefined;
         const newKategori = kategori !== undefined ? kategori : existing.kategori;
         const newDeskripsi = deskripsi !== undefined ? String(deskripsi) : existing.deskripsi;
         let newGambar = existing.gambar;
@@ -328,7 +328,7 @@ exports.update = (req, res) => {
             ? (is_available === true || is_available === 1 || is_available === '1' ? 1 : 0)
             : existing.is_available;
 
-        if (!newNama || newNama.length > 120 || newHarga === null || newStok === null || newMinStok === null) {
+        if (!newNama || newNama.length > 120 || newHarga === null || parsedStok === null || parsedMinStok === null) {
             return res.status(400).json({ success: false, message: 'Nama menu, harga, dan stok harus valid' });
         }
 
@@ -339,7 +339,36 @@ exports.update = (req, res) => {
         const activeUserId = (req.user && req.user.id_pengguna) || 'USR001';
         const nowIso = dateService.nowIso();
 
-        db.transaction(() => {
+        const txResult = db.transaction(() => {
+            const branchStock = db.syncBranchStockRow(activeBranchId, id);
+            const existingBranchStok = branchStock ? branchStock.stok : existing.stok;
+            const existingMinStok = branchStock ? branchStock.min_stok : (existing.min_stok ?? 5);
+
+            if (
+                parsedStok !== undefined &&
+                expected_stok !== undefined &&
+                expected_stok !== null &&
+                Number.isInteger(Number(expected_stok)) &&
+                existingBranchStok !== Number(expected_stok)
+            ) {
+                return {
+                    conflict: true,
+                    currentStock: existingBranchStok
+                };
+            }
+
+            const newStok = parsedStok !== undefined ? parsedStok : existingBranchStok;
+            const newMinStok = parsedMinStok !== undefined ? parsedMinStok : existingMinStok;
+            const existingExpInfo = branchStock
+                ? dateService.evaluateExpiry(branchStock.tanggal_kadaluarsa, dateService.today())
+                : { is_expired: false };
+            if (newStok > existingBranchStok && existingBranchStok > 0 && existingExpInfo.is_expired) {
+                return {
+                    expiredBlocked: true,
+                    expiredDate: existingExpInfo.tanggal_kadaluarsa
+                };
+            }
+
             db.run(
                 `UPDATE menu
                  SET nama_menu = ?, harga = ?, min_stok = ?, kategori = ?, deskripsi = ?, gambar = ?, is_available = ?
@@ -347,21 +376,23 @@ exports.update = (req, res) => {
                 [newNama, newHarga, newMinStok, newKategori, newDeskripsi, newGambar, newAvail, id]
             );
 
-            db.applyBranchStockChange({
+            const expToStore = tanggal_kadaluarsa !== undefined
+                ? (tanggal_kadaluarsa && String(tanggal_kadaluarsa).trim() !== '' ? String(tanggal_kadaluarsa).trim() : null)
+                : (newStok === 0 ? null : undefined);
+
+            const updatedBranch = db.applyBranchStockChange({
                 id_cabang: activeBranchId,
                 id_menu: id,
                 stokBaru: newStok,
                 minStok: newMinStok,
-                tanggalKadaluarsa: tanggal_kadaluarsa !== undefined
-                    ? (tanggal_kadaluarsa ? String(tanggal_kadaluarsa).trim() : null)
-                    : undefined
+                tanggalKadaluarsa: expToStore
             });
 
             if (newStok !== existingBranchStok) {
                 const stkId = 'STK' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
                 db.run(
-                    `INSERT INTO stok (id_stok, id_menu, id_cabang, id_pengguna, tanggal, jenis, stok_awal, perubahan, stok_sisa, keterangan)
-                     VALUES (?, ?, ?, ?, ?, 'PENYESUAIAN', ?, ?, ?, ?)`,
+                    `INSERT INTO stok (id_stok, id_menu, id_cabang, id_pengguna, tanggal, jenis, stok_awal, perubahan, stok_sisa, tanggal_kadaluarsa, keterangan)
+                     VALUES (?, ?, ?, ?, ?, 'PENYESUAIAN', ?, ?, ?, ?, ?)`,
                     [
                         stkId,
                         id,
@@ -371,16 +402,35 @@ exports.update = (req, res) => {
                         existingBranchStok,
                         newStok - existingBranchStok,
                         newStok,
+                        updatedBranch ? updatedBranch.tanggal_kadaluarsa : null,
                         'Penyesuaian stok melalui editor menu'
                     ]
                 );
             }
+
+            return { conflict: false, newStok, newMinStok };
         });
+
+        if (txResult.expiredBlocked) {
+            return res.status(400).json({
+                success: false,
+                code: 'EXPIRED_STOCK_MUST_BE_DISPOSED',
+                message: `Masih terdapat stok kedaluwarsa (${txResult.expiredDate}). Catat pemusnahan di Inventori sebelum menambah stok baru.`
+            });
+        }
+
+        if (txResult.conflict) {
+            return res.status(409).json({
+                success: false,
+                code: 'STOCK_CHANGED',
+                message: `Stok cabang telah berubah (saat ini ${txResult.currentStock} porsi). Muat ulang sebelum mengubah stok.`
+            });
+        }
 
         return res.json({
             success: true,
             message: 'Perubahan berhasil disimpan',
-            data: { id_menu: id, nama_menu: newNama, harga: newHarga, stok: newStok, min_stok: newMinStok, kategori: newKategori }
+            data: { id_menu: id, nama_menu: newNama, harga: newHarga, stok: txResult.newStok, min_stok: txResult.newMinStok, kategori: newKategori }
         });
     } catch (err) {
         return serverError(res, err, 'update');

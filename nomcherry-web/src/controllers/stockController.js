@@ -5,6 +5,7 @@
 
 const db = require('../database/db');
 const dateService = require('../services/dateService');
+const settingsService = require('../services/settingsService');
 const { resolveAuthorizedBranch } = require('../services/authService');
 
 const VALID_MOVEMENT_TYPES = ['MASUK', 'KELUAR', 'PENYESUAIAN', 'OPNAME', 'RUSAK', 'KADALUARSA'];
@@ -14,15 +15,9 @@ function serverError(res, err, context) {
     return res.status(500).json({ success: false, message: 'Terjadi kesalahan pada server' });
 }
 
-function getDefaultMinStock() {
-    const row = db.get("SELECT value FROM app_settings WHERE key = 'low_stock_threshold'");
-    const parsed = row ? parseInt(row.value, 10) : 5;
-    return Number.isInteger(parsed) && parsed >= 0 ? parsed : 5;
-}
-
 exports.getStockList = (req, res) => {
     try {
-        const { cabang, kategori, search, status } = req.query || {};
+        const { cabang, kategori, search, status, include_inactive } = req.query || {};
         const resolved = resolveAuthorizedBranch(req, cabang);
         if (resolved.errorStatus) {
             return res.status(resolved.errorStatus).json({ success: false, message: resolved.errorMessage });
@@ -34,14 +29,17 @@ exports.getStockList = (req, res) => {
             nama_cabang: activeBranchId === 'CBG002' ? 'NomCherry Cabang Timur (Rungkut)' : 'NomCherry Pusat (Jemur)'
         };
 
+        const includeInactiveWithStock = include_inactive === '1' || include_inactive === 'true';
         let sql = `
             SELECT m.id_menu, m.nama_menu, m.harga, m.stok AS menu_stok,
                    COALESCE(m.min_stok, 5) AS menu_min_stok,
-                   m.kategori, m.gambar, m.id_cabang AS menu_cabang
+                   m.kategori, m.gambar, m.id_cabang AS menu_cabang,
+                   COALESCE(m.is_available, 1) AS is_available
             FROM menu m
-            WHERE COALESCE(m.is_available, 1) = 1
+            LEFT JOIN stok_cabang sc ON sc.id_menu = m.id_menu AND sc.id_cabang = ?
+            WHERE ${includeInactiveWithStock ? '(COALESCE(m.is_available, 1) = 1 OR COALESCE(sc.stok, 0) > 0)' : 'COALESCE(m.is_available, 1) = 1'}
         `;
-        const params = [];
+        const params = [activeBranchId];
 
         if (kategori && kategori !== 'Semua' && kategori !== 'all') {
             sql += ' AND m.kategori = ?';
@@ -56,18 +54,8 @@ exports.getStockList = (req, res) => {
 
         const rawItems = db.query(sql, params);
         const businessToday = dateService.today();
-        const defaultMin = getDefaultMinStock();
+        const defaultMin = settingsService.getLowStockThreshold();
         const branchStockMap = db.syncBranchStockBatch(activeBranchId, rawItems);
-
-        // Single batched fallback query for historical expiry dates when stok_cabang.tanggal_kadaluarsa is null
-        const fallbackExpRows = db.query(
-            `SELECT id_menu, tanggal_kadaluarsa FROM stok
-             WHERE id_cabang = ? AND tanggal_kadaluarsa IS NOT NULL
-             ORDER BY tanggal ASC`,
-            [activeBranchId]
-        );
-        const fallbackExpByMenu = new Map();
-        fallbackExpRows.forEach(r => fallbackExpByMenu.set(r.id_menu, r.tanggal_kadaluarsa));
 
         let enhanced = rawItems.map(item => {
             const branchStock = branchStockMap.get(item.id_menu);
@@ -76,11 +64,7 @@ exports.getStockList = (req, res) => {
                 ? branchStock.min_stok
                 : (Number.isInteger(item.menu_min_stok) ? item.menu_min_stok : defaultMin);
 
-            let expDate = branchStock ? branchStock.tanggal_kadaluarsa : null;
-            if (!expDate) {
-                expDate = fallbackExpByMenu.get(item.id_menu) || null;
-            }
-
+            const expDate = branchStock ? branchStock.tanggal_kadaluarsa : null;
             const expInfo = dateService.evaluateExpiry(expDate, businessToday);
 
             let statusStok = 'Aman';
@@ -98,6 +82,7 @@ exports.getStockList = (req, res) => {
                 min_stok: minStok,
                 kategori: item.kategori,
                 gambar: item.gambar,
+                is_available: item.is_available,
                 id_cabang: branchRow.id_cabang,
                 nama_cabang: branchRow.nama_cabang,
                 tanggal_kadaluarsa: expInfo.tanggal_kadaluarsa,
@@ -196,17 +181,28 @@ exports.adjustStock = (req, res) => {
         const activeCabangId = resolved.branchId;
         const activeUserId = (req.user && req.user.id_pengguna) || id_pengguna || 'USR001';
 
-        let insufficientStockError = null;
+        let validationError = null;
+        const businessToday = dateService.today();
         const result = db.transaction(() => {
             const branchRow = db.syncBranchStockRow(activeCabangId, id_menu);
             const stokSebelum = branchRow ? branchRow.stok : menu.stok;
             let stokBaru = stokSebelum;
 
             if (movementType === 'MASUK') {
+                const existingExp = branchRow ? dateService.evaluateExpiry(branchRow.tanggal_kadaluarsa, businessToday) : { is_expired: false };
+                if (stokSebelum > 0 && existingExp.is_expired) {
+                    validationError = {
+                        code: 'EXPIRED_STOCK_MUST_BE_DISPOSED',
+                        message: `Masih terdapat ${stokSebelum} porsi stok kedaluwarsa (${existingExp.tanggal_kadaluarsa}). Catat pemusnahan (KADALUARSA) terlebih dahulu sebelum restock baru.`
+                    };
+                    return null;
+                }
                 stokBaru = stokSebelum + qty;
             } else if (movementType === 'KELUAR' || movementType === 'RUSAK' || movementType === 'KADALUARSA') {
                 if (qty > stokSebelum) {
-                    insufficientStockError = `Stok saat ini (${stokSebelum}) tidak mencukupi untuk pengurangan ${qty}`;
+                    validationError = {
+                        message: `Stok saat ini (${stokSebelum}) tidak mencukupi untuk pengurangan ${qty}`
+                    };
                     return null;
                 }
                 stokBaru = stokSebelum - qty;
@@ -216,7 +212,7 @@ exports.adjustStock = (req, res) => {
 
             const expToStore = tanggal_kadaluarsa !== undefined
                 ? (tanggal_kadaluarsa && String(tanggal_kadaluarsa).trim() !== '' ? String(tanggal_kadaluarsa).trim() : null)
-                : (movementType === 'KADALUARSA' && stokBaru === 0 ? null : undefined);
+                : (stokBaru === 0 ? null : undefined);
 
             const updated = db.applyBranchStockChange({
                 id_cabang: activeCabangId,
@@ -273,8 +269,12 @@ exports.adjustStock = (req, res) => {
             };
         });
 
-        if (insufficientStockError) {
-            return res.status(400).json({ success: false, message: insufficientStockError });
+        if (validationError) {
+            return res.status(400).json({
+                success: false,
+                ...(validationError.code ? { code: validationError.code } : {}),
+                message: validationError.message
+            });
         }
 
         return res.json({
@@ -310,9 +310,17 @@ exports.performStockOpname = (req, res) => {
         const activeCabangId = resolved.branchId;
         const activeUserId = (req.user && req.user.id_pengguna) || body.id_pengguna || 'USR001';
 
+        const seenMenuIds = new Set();
         for (const entry of opnameItems) {
             if (!entry || !entry.id_menu) {
                 return res.status(400).json({ success: false, message: 'ID menu pada Stock Opname wajib diisi' });
+            }
+            if (seenMenuIds.has(entry.id_menu)) {
+                return res.status(400).json({ success: false, message: `Duplikat menu pada Stock Opname: ${entry.id_menu}` });
+            }
+            seenMenuIds.add(entry.id_menu);
+            if (entry.stok_fisik === undefined || entry.stok_fisik === null || String(entry.stok_fisik).trim() === '') {
+                return res.status(400).json({ success: false, message: `Stok fisik untuk ${entry.id_menu} wajib diisi` });
             }
             const fisik = Number(entry.stok_fisik);
             if (!Number.isInteger(fisik) || fisik < 0 || fisik > 100000) {
@@ -335,20 +343,32 @@ exports.performStockOpname = (req, res) => {
             ? catatan.trim()
             : 'Pencocokan stok fisik (Stock Opname)';
 
+        let conflictError = null;
         const opnameResults = db.transaction(() => {
             const results = [];
 
-            opnameItems.forEach((entry, idx) => {
+            for (let idx = 0; idx < opnameItems.length; idx++) {
+                const entry = opnameItems[idx];
                 const menu = db.get('SELECT id_menu, nama_menu, stok FROM menu WHERE id_menu = ?', [entry.id_menu]);
                 const branchRow = db.syncBranchStockRow(activeCabangId, entry.id_menu);
                 const stokSistem = branchRow ? branchRow.stok : menu.stok;
+                if (
+                    entry.expected_stok_sistem !== undefined &&
+                    entry.expected_stok_sistem !== null &&
+                    Number.isInteger(Number(entry.expected_stok_sistem)) &&
+                    stokSistem !== Number(entry.expected_stok_sistem)
+                ) {
+                    conflictError = `Stok sistem untuk ${menu.nama_menu} berubah (${entry.expected_stok_sistem} -> ${stokSistem}) saat opname berlangsung. Hitung ulang item tersebut.`;
+                    throw new Error('OPNAME_CONFLICT');
+                }
                 const stokFisik = Number(entry.stok_fisik);
                 const selisih = stokFisik - stokSistem;
 
-                db.applyBranchStockChange({
+                const updated = db.applyBranchStockChange({
                     id_cabang: activeCabangId,
                     id_menu: entry.id_menu,
-                    stokBaru: stokFisik
+                    stokBaru: stokFisik,
+                    tanggalKadaluarsa: stokFisik === 0 ? null : undefined
                 });
 
                 const itemReason = typeof entry.keterangan === 'string' && entry.keterangan.trim() !== ''
@@ -369,7 +389,7 @@ exports.performStockOpname = (req, res) => {
                         stokSistem,
                         selisih,
                         stokFisik,
-                        branchRow ? branchRow.tanggal_kadaluarsa : null,
+                        updated ? updated.tanggal_kadaluarsa : null,
                         fullNote
                     ]
                 );
@@ -384,7 +404,7 @@ exports.performStockOpname = (req, res) => {
                     status_opname: selisih === 0 ? 'Sesuai' : (selisih > 0 ? 'Surplus' : 'Defisit'),
                     keterangan: fullNote
                 });
-            });
+            }
 
             return results;
         });
@@ -403,6 +423,13 @@ exports.performStockOpname = (req, res) => {
             }
         });
     } catch (err) {
+        if (err && err.message === 'OPNAME_CONFLICT') {
+            return res.status(409).json({
+                success: false,
+                code: 'STOCK_CHANGED',
+                message: 'Stok sistem berubah saat Stock Opname berlangsung. Muat ulang stok lalu hitung ulang item yang berubah.'
+            });
+        }
         return serverError(res, err, 'performStockOpname');
     }
 };
@@ -442,8 +469,19 @@ exports.getMutationLogs = (req, res) => {
         }
 
         if (jenis && jenis !== 'all' && jenis !== 'Semua') {
-            sql += ' AND s.jenis = ?';
-            params.push(String(jenis).toUpperCase());
+            const normalized = String(jenis).toUpperCase().trim();
+            if (normalized === 'WASTE') {
+                sql += " AND s.jenis IN ('RUSAK', 'KADALUARSA', 'KELUAR')";
+            } else {
+                const types = normalized.split(',').map(t => t.trim()).filter(Boolean);
+                if (types.length === 1) {
+                    sql += ' AND s.jenis = ?';
+                    params.push(types[0]);
+                } else if (types.length > 1) {
+                    sql += ` AND s.jenis IN (${types.map(() => '?').join(',')})`;
+                    params.push(...types);
+                }
+            }
         }
 
         if (search && search.trim() !== '') {
@@ -494,9 +532,11 @@ exports.restockAll = (req, res) => {
         const menus = db.query('SELECT id_menu, nama_menu, stok FROM menu WHERE COALESCE(is_available, 1) = 1');
         const activeUserId = (req.user && req.user.id_pengguna) || 'USR001';
 
-        const updatedCount = db.transaction(() => {
+        const businessToday = dateService.today();
+        const restockResult = db.transaction(() => {
             const nowIso = dateService.nowIso();
             let count = 0;
+            let skippedExpired = 0;
 
             menus.forEach((menu, idx) => {
                 const branchRow = db.syncBranchStockRow(activeCabangId, menu.id_menu);
@@ -504,6 +544,12 @@ exports.restockAll = (req, res) => {
                 const minStock = branchRow ? branchRow.min_stok : 5;
 
                 if (onlyLowStock && currentStock > minStock) {
+                    return;
+                }
+
+                const expInfo = branchRow ? dateService.evaluateExpiry(branchRow.tanggal_kadaluarsa, businessToday) : { is_expired: false };
+                if (currentStock > 0 && expInfo.is_expired) {
+                    skippedExpired += 1;
                     return;
                 }
 
@@ -535,15 +581,24 @@ exports.restockAll = (req, res) => {
                 count += 1;
             });
 
-            return count;
+            return { count, skippedExpired };
         });
+
+        const skipNote = restockResult.skippedExpired > 0
+            ? ` (${restockResult.skippedExpired} item kedaluwarsa dilewati — musnahkan terlebih dahulu)`
+            : '';
 
         return res.json({
             success: true,
-            message: updatedCount > 0
-                ? `Restock +${requested} berhasil diterapkan ke ${updatedCount} menu pada cabang ${activeCabangId}`
-                : 'Tidak ada item yang memerlukan restock sesuai filter',
-            data: { id_cabang: activeCabangId, menu_count: updatedCount, jumlah: requested }
+            message: restockResult.count > 0
+                ? `Restock +${requested} berhasil diterapkan ke ${restockResult.count} menu pada cabang ${activeCabangId}${skipNote}`
+                : `Tidak ada item yang dapat direstock${skipNote}`,
+            data: {
+                id_cabang: activeCabangId,
+                menu_count: restockResult.count,
+                skipped_expired: restockResult.skippedExpired,
+                jumlah: requested
+            }
         });
     } catch (err) {
         return serverError(res, err, 'restockAll');

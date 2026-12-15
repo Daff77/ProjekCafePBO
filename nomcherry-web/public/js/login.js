@@ -30,7 +30,7 @@
   function resolveInitialTheme() {
     const saved = localStorage.getItem('nomcherry_theme');
     if (saved === 'dark' || saved === 'light') return saved;
-    return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    return 'dark';
   }
 
   function applyLoginTheme(theme) {
@@ -126,14 +126,14 @@
   f.addEventListener('submit', async (e) => {
     e.preventDefault();
     const username = u.value.trim();
-    const password = p.value.trim();
+    const password = p.value;
 
     if (!username) {
       fail('Masukkan username akun terlebih dahulu.');
       u.focus();
       return;
     }
-    if (!password) {
+    if (!password || !password.trim()) {
       fail('Masukkan kata sandi akun terlebih dahulu.');
       p.focus();
       return;

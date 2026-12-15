@@ -91,7 +91,8 @@ exports.createOrder = (req, res) => {
             qris_confirmed,
             referensi,
             diskon = 0,
-            catatan = ''
+            catatan = '',
+            expected_total
         } = body;
 
         const headers = (req && req.headers) || {};
@@ -149,14 +150,6 @@ exports.createOrder = (req, res) => {
             return res.status(400).json({ success: false, message: 'Metode pembayaran tidak valid' });
         }
 
-        const resolvedBranch = resolveAuthorizedBranch(req, id_cabang);
-        if (resolvedBranch.errorStatus) {
-            return res.status(resolvedBranch.errorStatus).json({
-                success: false,
-                message: resolvedBranch.errorMessage
-            });
-        }
-        const activeCabangId = resolvedBranch.branchId;
         const activeUserId = (req.user && req.user.id_pengguna) || id_pengguna || 'USR001';
 
         if (!db.get('SELECT id_pengguna FROM pengguna WHERE id_pengguna = ?', [activeUserId])) {
@@ -166,11 +159,15 @@ exports.createOrder = (req, res) => {
         const finalPelanggan = nama_pelanggan && String(nama_pelanggan).trim()
             ? String(nama_pelanggan).trim().slice(0, 100)
             : 'Pelanggan Umum';
-        const finalCatatan = (typeof catatan === 'string' && catatan.trim())
-            ? catatan.trim().slice(0, 250)
-            : (finalOrderType === 'Delivery' ? 'Pesanan Delivery' : 'Order POS');
+        const rawCatatan = typeof catatan === 'string' ? catatan.trim().slice(0, 250) : '';
+        const finalCatatan = rawCatatan || 'Order POS';
         const customRef = typeof referensi === 'string' ? referensi.trim().slice(0, 80) : '';
         const requestedDiscount = Math.max(0, Math.floor(parseFloat(diskon) || 0));
+        const hasExpectedTotal = expected_total !== undefined && expected_total !== null && String(expected_total).trim() !== '';
+        const parsedExpectedTotal = hasExpectedTotal ? Math.round(Number(expected_total)) : null;
+        if (hasExpectedTotal && !Number.isFinite(parsedExpectedTotal)) {
+            return res.status(400).json({ success: false, message: 'Format expected_total tidak valid' });
+        }
 
         const canonicalItemsForHash = [];
         for (const item of items) {
@@ -187,33 +184,37 @@ exports.createOrder = (req, res) => {
             canonicalItemsForHash.push({ id_menu: item.id_menu.trim(), jumlah: requestedQty });
         }
 
-        const requestHash = idempotencyKey
-            ? computeRequestHash({
-                id_cabang: activeCabangId,
-                nama_pelanggan: finalPelanggan,
-                jenis_pesanan: finalOrderType,
-                nomor_meja: finalTableNum,
-                catatan: finalCatatan,
-                metode: paymentMethod,
-                diskon: requestedDiscount,
-                nominal_diterima: paymentMethod === 'Cash'
-                    ? (nominal_diterima === undefined || nominal_diterima === null || String(nominal_diterima).trim() === '' ? null : Number(nominal_diterima))
-                    : null,
-                qris_confirmed: paymentMethod === 'QRIS'
-                    ? Boolean(qris_confirmed === true || qris_confirmed === 'true' || qris_confirmed === 1)
-                    : null,
-                referensi: customRef,
-                items: canonicalItemsForHash
-            })
-            : null;
+        const requestedBranchRaw = typeof id_cabang === 'string' ? id_cabang.trim() : '';
+        const buildRequestHash = (branchIdForHash, catatanForHash = finalCatatan) => computeRequestHash({
+            id_cabang: branchIdForHash,
+            nama_pelanggan: finalPelanggan,
+            jenis_pesanan: finalOrderType,
+            nomor_meja: finalTableNum,
+            catatan: catatanForHash,
+            metode: paymentMethod,
+            diskon: requestedDiscount,
+            nominal_diterima: paymentMethod === 'Cash'
+                ? (nominal_diterima === undefined || nominal_diterima === null || String(nominal_diterima).trim() === '' ? null : Number(nominal_diterima))
+                : null,
+            qris_confirmed: paymentMethod === 'QRIS'
+                ? Boolean(qris_confirmed === true || qris_confirmed === 'true' || qris_confirmed === 1)
+                : null,
+            referensi: customRef,
+            items: canonicalItemsForHash
+        });
 
-        // Fast-path idempotency check before item/stock validation (so retries after stock dropped to 0 still replay original success!)
+        // Fast-path idempotency replay before Delivery note check and branch authorization so previously committed receipts
+        // (including omitted-branch requests after a cashier transfer or legacy Delivery orders) always replay cleanly.
         if (idempotencyKey) {
             const existingIdem = db.get('SELECT * FROM order_idempotency WHERE idempotency_key = ?', [idempotencyKey]);
             if (existingIdem) {
+                const candidateHashes = [buildRequestHash(existingIdem.id_cabang, finalCatatan)];
+                if (finalOrderType === 'Delivery' && !rawCatatan) {
+                    candidateHashes.push(buildRequestHash(existingIdem.id_cabang, 'Pesanan Delivery'));
+                }
                 if (
-                    existingIdem.request_hash !== requestHash ||
-                    existingIdem.id_cabang !== activeCabangId ||
+                    !candidateHashes.includes(existingIdem.request_hash) ||
+                    (requestedBranchRaw && existingIdem.id_cabang !== requestedBranchRaw) ||
                     existingIdem.id_pengguna !== activeUserId
                 ) {
                     return res.status(409).json({
@@ -231,124 +232,22 @@ exports.createOrder = (req, res) => {
             }
         }
 
-        const businessToday = dateService.today();
-        let calculatedSubtotal = 0;
-        const validatedItems = [];
-        const cumulativeQtyByMenu = new Map();
-
-        for (const item of canonicalItemsForHash) {
-            const menu = db.get('SELECT * FROM menu WHERE id_menu = ?', [item.id_menu]);
-            if (!menu) {
-                return res.status(404).json({
-                    success: false,
-                    message: `Menu dengan ID ${item.id_menu} tidak ditemukan`
-                });
-            }
-
-            if (!menu.is_available) {
-                return res.status(400).json({
-                    success: false,
-                    message: `Menu ${menu.nama_menu} sedang tidak tersedia`
-                });
-            }
-
-            const branchStock = db.syncBranchStockRow(activeCabangId, menu.id_menu);
-            const availableStock = branchStock ? branchStock.stok : menu.stok;
-            const expInfo = dateService.evaluateExpiry(
-                branchStock ? branchStock.tanggal_kadaluarsa : null,
-                businessToday
-            );
-
-            if (expInfo.is_expired) {
-                return res.status(400).json({
-                    success: false,
-                    code: 'STOCK_EXPIRED',
-                    message: `Stok menu ${menu.nama_menu} telah kedaluwarsa (${expInfo.tanggal_kadaluarsa}) dan tidak dapat dijual.`
-                });
-            }
-
-            const totalRequestedForMenu = (cumulativeQtyByMenu.get(menu.id_menu) || 0) + item.jumlah;
-
-            if (availableStock <= 0) {
-                return res.status(400).json({
-                    success: false,
-                    code: 'OUT_OF_STOCK',
-                    message: `Stok habis untuk menu ${menu.nama_menu}`
-                });
-            }
-
-            if (totalRequestedForMenu > availableStock) {
-                return res.status(400).json({
-                    success: false,
-                    code: 'INSUFFICIENT_STOCK',
-                    message: `Stok tidak cukup untuk menu ${menu.nama_menu} (Sisa stok cabang: ${availableStock})`
-                });
-            }
-
-            cumulativeQtyByMenu.set(menu.id_menu, totalRequestedForMenu);
-
-            const itemSubtotal = Math.round(menu.harga * item.jumlah);
-            calculatedSubtotal += itemSubtotal;
-
-            validatedItems.push({
-                id_menu: menu.id_menu,
-                nama_menu: menu.nama_menu,
-                harga: menu.harga,
-                jumlah: item.jumlah,
-                subtotal: itemSubtotal
+        if (finalOrderType === 'Delivery' && !rawCatatan) {
+            return res.status(400).json({
+                success: false,
+                message: 'Alamat atau catatan pengiriman wajib diisi untuk pesanan Delivery'
             });
         }
 
-        const identity = settingsService.getReceiptIdentity(activeCabangId);
-        const taxRate = identity.tax_rate;
-        const diskonNominal = Math.min(requestedDiscount, calculatedSubtotal);
-        const taxableAmount = Math.max(0, calculatedSubtotal - diskonNominal);
-        const pajak = Math.round(taxableAmount * (taxRate / 100));
-        const grandTotal = taxableAmount + pajak;
-
-        let received = grandTotal;
-        let kembalian = 0;
-
-        if (paymentMethod === 'Cash') {
-            const rawCash = nominal_diterima;
-            const parsedReceived = (rawCash === undefined || rawCash === null || String(rawCash).trim() === '')
-                ? NaN
-                : Math.round(Number(rawCash));
-
-            if (!Number.isFinite(parsedReceived)) {
-                return res.status(400).json({
-                    success: false,
-                    message: 'Nominal uang diterima wajib diisi untuk pembayaran Tunai (Cash)'
-                });
-            }
-
-            if (parsedReceived < grandTotal) {
-                return res.status(400).json({
-                    success: false,
-                    message: `Nominal uang tunai kurang. Total: Rp ${grandTotal.toLocaleString('id-ID')}, Diterima: Rp ${parsedReceived.toLocaleString('id-ID')}`
-                });
-            }
-
-            received = parsedReceived;
-            kembalian = received - grandTotal;
-        } else if (paymentMethod === 'QRIS') {
-            const isConfirmed = qris_confirmed === true || qris_confirmed === 'true' || qris_confirmed === 1;
-            if (!isConfirmed) {
-                return res.status(400).json({
-                    success: false,
-                    message: 'Pembayaran QRIS belum dikonfirmasi. Centang konfirmasi penerimaan QRIS terlebih dahulu.'
-                });
-            }
-            received = grandTotal;
-            kembalian = 0;
-        } else {
-            received = grandTotal;
-            kembalian = 0;
+        const resolvedBranch = resolveAuthorizedBranch(req, id_cabang);
+        if (resolvedBranch.errorStatus) {
+            return res.status(resolvedBranch.errorStatus).json({
+                success: false,
+                message: resolvedBranch.errorMessage
+            });
         }
-
-        const userInfo = db.get('SELECT nama_pengguna FROM pengguna WHERE id_pengguna = ?', [activeUserId]) || {
-            nama_pengguna: 'Kasir NomCherry'
-        };
+        const activeCabangId = resolvedBranch.branchId;
+        const requestHash = idempotencyKey ? buildRequestHash(activeCabangId) : null;
 
         const txResult = db.transaction(() => {
             if (idempotencyKey) {
@@ -374,13 +273,132 @@ exports.createOrder = (req, res) => {
             const currentBizToday = dateService.today();
             const dateCode = currentBizToday.replace(/-/g, '');
 
-            const allOrders = db.query('SELECT id_pesanan FROM pesanan');
-            let maxOrderNum = 0;
-            allOrders.forEach(o => {
-                const num = parseInt(o.id_pesanan.replace('PSN', ''), 10);
-                if (!isNaN(num) && num > maxOrderNum) maxOrderNum = num;
-            });
-            const nextNum = maxOrderNum + 1;
+            let calculatedSubtotal = 0;
+            const validatedItems = [];
+            const cumulativeQtyByMenu = new Map();
+
+            for (const item of canonicalItemsForHash) {
+                const menu = db.get('SELECT * FROM menu WHERE id_menu = ?', [item.id_menu]);
+                if (!menu) {
+                    const notFoundErr = new Error(`Menu dengan ID ${item.id_menu} tidak ditemukan`);
+                    notFoundErr.httpStatus = 404;
+                    throw notFoundErr;
+                }
+
+                if (!menu.is_available) {
+                    const unavailErr = new Error(`Menu ${menu.nama_menu} sedang tidak tersedia`);
+                    unavailErr.httpStatus = 400;
+                    throw unavailErr;
+                }
+
+                const branchStock = db.syncBranchStockRow(activeCabangId, menu.id_menu);
+                const availableStock = branchStock ? branchStock.stok : menu.stok;
+                const expInfo = dateService.evaluateExpiry(
+                    branchStock ? branchStock.tanggal_kadaluarsa : null,
+                    currentBizToday
+                );
+
+                if (expInfo.is_expired) {
+                    const expErr = new Error(`STOCK_EXPIRED:${menu.nama_menu}:${expInfo.tanggal_kadaluarsa}`);
+                    expErr.code = 'STOCK_EXPIRED';
+                    throw expErr;
+                }
+
+                const totalRequestedForMenu = (cumulativeQtyByMenu.get(menu.id_menu) || 0) + item.jumlah;
+
+                if (availableStock <= 0) {
+                    const outErr = new Error(`Stok habis untuk menu ${menu.nama_menu}`);
+                    outErr.httpStatus = 400;
+                    outErr.code = 'OUT_OF_STOCK';
+                    throw outErr;
+                }
+
+                if (totalRequestedForMenu > availableStock) {
+                    const insErr = new Error(`Stok tidak cukup untuk menu ${menu.nama_menu} (Sisa stok cabang: ${availableStock})`);
+                    insErr.httpStatus = 400;
+                    insErr.code = 'INSUFFICIENT_STOCK';
+                    throw insErr;
+                }
+
+                cumulativeQtyByMenu.set(menu.id_menu, totalRequestedForMenu);
+
+                const itemSubtotal = Math.round(menu.harga * item.jumlah);
+                calculatedSubtotal += itemSubtotal;
+
+                validatedItems.push({
+                    id_menu: menu.id_menu,
+                    nama_menu: menu.nama_menu,
+                    harga: menu.harga,
+                    jumlah: item.jumlah,
+                    subtotal: itemSubtotal
+                });
+            }
+
+            const identity = settingsService.getReceiptIdentity(activeCabangId);
+            const taxRate = identity.tax_rate;
+            const diskonNominal = Math.min(requestedDiscount, calculatedSubtotal);
+            const taxableAmount = Math.max(0, calculatedSubtotal - diskonNominal);
+            const pajak = Math.round(taxableAmount * (taxRate / 100));
+            const grandTotal = taxableAmount + pajak;
+
+            if (parsedExpectedTotal !== null && parsedExpectedTotal !== grandTotal) {
+                const priceErr = new Error(`Total tagihan berubah dari Rp ${parsedExpectedTotal.toLocaleString('id-ID')} menjadi Rp ${grandTotal.toLocaleString('id-ID')}. Periksa kembali ringkasan sebelum mengonfirmasi pembayaran.`);
+                priceErr.httpStatus = 409;
+                priceErr.code = 'PRICE_OR_TAX_CHANGED';
+                priceErr.payloadData = {
+                    expected_total: parsedExpectedTotal,
+                    actual_total: grandTotal,
+                    subtotal: calculatedSubtotal,
+                    diskon: diskonNominal,
+                    pajak,
+                    tarif_pajak: taxRate
+                };
+                throw priceErr;
+            }
+
+            let received = grandTotal;
+            let kembalian = 0;
+
+            if (paymentMethod === 'Cash') {
+                const rawCash = nominal_diterima;
+                const parsedReceived = (rawCash === undefined || rawCash === null || String(rawCash).trim() === '')
+                    ? NaN
+                    : Math.round(Number(rawCash));
+
+                if (!Number.isFinite(parsedReceived)) {
+                    const cashReqErr = new Error('Nominal uang diterima wajib diisi untuk pembayaran Tunai (Cash)');
+                    cashReqErr.httpStatus = 400;
+                    throw cashReqErr;
+                }
+
+                if (parsedReceived < grandTotal) {
+                    const cashLowErr = new Error(`Nominal uang tunai kurang. Total: Rp ${grandTotal.toLocaleString('id-ID')}, Diterima: Rp ${parsedReceived.toLocaleString('id-ID')}`);
+                    cashLowErr.httpStatus = 400;
+                    throw cashLowErr;
+                }
+
+                received = parsedReceived;
+                kembalian = received - grandTotal;
+            } else if (paymentMethod === 'QRIS') {
+                const isConfirmed = qris_confirmed === true || qris_confirmed === 'true' || qris_confirmed === 1;
+                if (!isConfirmed) {
+                    const qrisErr = new Error('Pembayaran QRIS belum dikonfirmasi. Centang konfirmasi penerimaan QRIS terlebih dahulu.');
+                    qrisErr.httpStatus = 400;
+                    throw qrisErr;
+                }
+                received = grandTotal;
+                kembalian = 0;
+            } else {
+                received = grandTotal;
+                kembalian = 0;
+            }
+
+            const userInfo = db.get('SELECT nama_pengguna FROM pengguna WHERE id_pengguna = ?', [activeUserId]) || {
+                nama_pengguna: 'Kasir NomCherry'
+            };
+
+            const maxRow = db.get("SELECT COALESCE(MAX(CAST(SUBSTR(id_pesanan, 4) AS INTEGER)), 0) AS max_num FROM pesanan WHERE id_pesanan GLOB 'PSN[0-9]*'");
+            const nextNum = (maxRow ? maxRow.max_num : 0) + 1;
             const orderId = 'PSN' + String(nextNum).padStart(3, '0');
             const pmbId = 'BYR' + String(nextNum).padStart(3, '0');
             const strId = 'STR' + String(nextNum).padStart(3, '0');
@@ -442,12 +460,18 @@ exports.createOrder = (req, res) => {
                     'SELECT stok FROM stok_cabang WHERE id_cabang = ? AND id_menu = ?',
                     [activeCabangId, it.id_menu]
                 ).stok;
+                if (currentBranchStock === 0) {
+                    db.run(
+                        'UPDATE stok_cabang SET tanggal_kadaluarsa = NULL WHERE id_cabang = ? AND id_menu = ?',
+                        [activeCabangId, it.id_menu]
+                    );
+                }
                 const nextMenuStok = Math.max(0, menuMeta.stok - it.jumlah);
 
                 db.run('UPDATE menu SET stok = ? WHERE id_menu = ?', [nextMenuStok, it.id_menu]);
                 db.run('UPDATE stok_cabang SET menu_stok_snapshot = ? WHERE id_menu = ?', [nextMenuStok, it.id_menu]);
 
-                const detId = `DET${String(nextNum * 100 + idx + 1).padStart(3, '0')}`;
+                const detId = `${orderId}-D${String(idx + 1).padStart(3, '0')}`;
                 db.run(
                     `INSERT INTO detail_pesanan (id_detail, id_pesanan, id_menu, nama_menu, harga_satuan, jumlah, subtotal)
                      VALUES (?, ?, ?, ?, ?, ?, ?)`,
@@ -564,6 +588,14 @@ exports.createOrder = (req, res) => {
             data: txResult.data
         });
     } catch (err) {
+        if (err && err.httpStatus) {
+            return res.status(err.httpStatus).json({
+                success: false,
+                ...(err.code ? { code: err.code } : {}),
+                message: err.message,
+                ...(err.payloadData ? { data: err.payloadData } : {})
+            });
+        }
         if (err && err.code === 'IDEMPOTENCY_CONFLICT') {
             return res.status(409).json({
                 success: false,
@@ -717,6 +749,12 @@ exports.getAll = (req, res) => {
             LIMIT 50
         `, queueParams);
 
+        const queueCountRow = db.get(
+            `SELECT COUNT(*) AS cnt FROM pesanan p WHERE p.status = 'completed' AND COALESCE(p.status_dapur, 'served') = 'pending' ${queueBranchClause}`,
+            queueParams
+        );
+        const pendingKitchenTotal = Number(queueCountRow ? queueCountRow.cnt : kitchenQueueOrders.length);
+
         const allNeededIds = Array.from(new Set([
             ...orders.map(o => o.id_pesanan),
             ...kitchenQueueOrders.map(o => o.id_pesanan)
@@ -753,6 +791,7 @@ exports.getAll = (req, res) => {
             success: true,
             data: orders.map(attachOrderMeta),
             kitchen_queue: kitchenQueueOrders.map(attachOrderMeta),
+            pending_kitchen_total: pendingKitchenTotal,
             summary: {
                 total_orders: totalRows,
                 pending_kitchen: Number(summaryRow.pending_kitchen || 0),
@@ -834,13 +873,17 @@ exports.updateKitchenStatus = (req, res) => {
             return res.status(400).json({ success: false, message: 'Status dapur tidak valid' });
         }
 
-        const order = db.get('SELECT id_pesanan, id_cabang FROM pesanan WHERE id_pesanan = ?', [id]);
+        const order = db.get('SELECT id_pesanan, id_cabang, status FROM pesanan WHERE id_pesanan = ?', [id]);
         if (!order) {
             return res.status(404).json({ success: false, message: 'Pesanan tidak ditemukan' });
         }
 
         if (req.user && req.user.peran === 'kasir' && order.id_cabang !== req.user.id_cabang) {
             return res.status(403).json({ success: false, message: 'Akses ditolak untuk cabang ini' });
+        }
+
+        if (order.status !== 'completed') {
+            return res.status(400).json({ success: false, message: 'Status dapur hanya dapat diubah untuk pesanan yang sudah lunas' });
         }
 
         db.run('UPDATE pesanan SET status_dapur = ? WHERE id_pesanan = ?', [status_dapur, id]);

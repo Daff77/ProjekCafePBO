@@ -30,6 +30,12 @@ function getTaxRate() {
     return Number.isFinite(rate) && rate >= 0 && rate <= 25 ? rate : 10;
 }
 
+function getLowStockThreshold() {
+    const row = db.get("SELECT value FROM app_settings WHERE key = 'low_stock_threshold'");
+    const parsed = row ? parseInt(row.value, 10) : 5;
+    return Number.isInteger(parsed) && parsed >= 0 && parsed <= 1000 ? parsed : 5;
+}
+
 function getReceiptIdentity(branchId) {
     const settings = getAll();
     const branch = db.get('SELECT * FROM cabang WHERE id_cabang = ?', [branchId || 'CBG001']) || {
@@ -93,25 +99,12 @@ function applyValidated(validated) {
     }
 }
 
-function update(settings) {
-    const { error, validated } = validate(settings || {});
-    if (error) {
-        return { error };
-    }
-
-    db.transaction(() => {
-        applyValidated(validated);
-    });
-
-    return { settings: getAll() };
-}
-
 module.exports = {
     SETTING_KEYS,
     getAll,
     getTaxRate,
+    getLowStockThreshold,
     getReceiptIdentity,
     validate,
-    applyValidated,
-    update
+    applyValidated
 };

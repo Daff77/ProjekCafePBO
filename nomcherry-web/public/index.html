@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="id" data-theme="light">
+<html lang="id" data-theme="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -166,11 +166,11 @@
             <p class="phead__sub" id="ov-date-eyebrow">Memuat tanggal operasional &amp; cabang aktif...</p>
           </div>
           <div class="phead__right">
-            <button class="btn" type="button" id="export-csv-btn">
+            <button class="btn btn--sm" type="button" id="export-csv-btn">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
               <span>Ekspor CSV</span>
             </button>
-            <button class="btn btn--primary" type="button" data-goto-view="pos">
+            <button class="btn btn--primary btn--sm" type="button" data-goto-view="pos">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>
               <span>Transaksi Baru</span>
             </button>
@@ -179,23 +179,161 @@
 
         <div class="inline-alert inline-alert--error" id="ov-error-banner" role="alert" style="display:none;"></div>
 
-        <div class="ov-grid">
-          <!-- Total Omzet + Area Chart + Split + Accounts (8 cols) -->
+        <!-- Top 3-up Embrix Hero & KPI Row -->
+        <div class="accts">
+          <article class="card acct hero">
+            <span class="hero__grid" aria-hidden="true"></span>
+            <div class="acct__top">
+              <span class="acct__ico" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="2" y="5" width="20" height="14" rx="3"></rect><path d="M2 10h20"></path></svg>
+              </span>
+              <span class="acct__name">
+                <b id="ov-hero-title">Penjualan Kotor (Gross)</b>
+                <small id="ov-hero-subtext">Memuat ringkasan periode...</small>
+              </span>
+            </div>
+            <div class="acct__fig">
+              <span class="acct__value priv" id="ov-hero-rev">Rp 0</span>
+              <span class="acct__delta delta--flat" id="ov-hero-delta">Memuat</span>
+            </div>
+            <button type="button" class="acct__foot" data-goto-view="reports">
+              <span>Lihat Laporan Keuangan</span>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"></path></svg>
+            </button>
+          </article>
+
+          <article class="card acct">
+            <div class="acct__top">
+              <span class="acct__ico" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z"></path><path d="M3 6h18"></path></svg>
+              </span>
+              <span class="acct__name">
+                <b>Total Pesanan</b>
+                <small id="ov-kpi-orders-meta">Belum ada pesanan pada periode ini</small>
+              </span>
+            </div>
+            <div class="acct__fig">
+              <span class="acct__value num" id="ov-kpi-orders">0 Struk</span>
+              <span class="acct__badge" id="ov-kpi-orders-badge">Periode</span>
+            </div>
+            <button type="button" class="acct__foot" data-goto-view="orders">
+              <span>Pesanan &amp; Antrean Dapur</span>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"></path></svg>
+            </button>
+          </article>
+
+          <article class="card acct">
+            <div class="acct__top">
+              <span class="acct__ico" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 20V10M18 20V4M6 20v-4"></path></svg>
+              </span>
+              <span class="acct__name">
+                <b>Rata-rata Struk (AOV)</b>
+                <small id="ov-kpi-aov-meta">0 item rata-rata per struk</small>
+              </span>
+            </div>
+            <div class="acct__fig">
+              <span class="acct__value num priv" id="ov-kpi-aov">-</span>
+              <span class="acct__badge" id="ov-kpi-items">0 Item</span>
+            </div>
+            <div class="acct__foot" style="font-size:var(--fs-xs);color:var(--muted);">
+              <span id="ov-kpi-best-menu" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Belum ada menu terjual</span>
+              <span id="ov-period-tax-note" class="sr-only">Pajak dihitung dari nilai struk tersimpan</span>
+            </div>
+          </article>
+        </div>
+
+        <!-- Middle Embrix 5fr : 7fr Row (Payment Wallets + Trend Chart) -->
+        <div class="dash__mid">
+          <article class="card ov-cards">
+            <div class="chead">
+              <div>
+                <h2>Kanal Pembayaran Kasir</h2>
+                <p id="cstack-sub">Rekap sesuai cabang &amp; periode terpilih</p>
+              </div>
+              <button class="btn btn--primary btn--sm" type="button" data-goto-view="pos">+ Kasir POS</button>
+            </div>
+
+            <div class="cstack">
+              <div class="wgrid" id="cstack-pile">
+                <div class="paydeck wcard" data-card-idx="0" data-pos="0" role="button" tabindex="0" aria-label="Kanal Pembayaran QRIS">
+                  <div class="wcard__top">
+                    <span class="cur" aria-hidden="true">QR</span>
+                    <b>QRIS</b>
+                    <span class="wcard__pct" id="ov-qris-pct">0%</span>
+                  </div>
+                  <span class="wcard__bal priv" id="ov-qris-val">Memuat...</span>
+                  <small class="wcard__lim" id="ov-qris-label">Penerimaan QRIS (Hari Ini)</small>
+                  <span class="wcard__state">Aktif · Kasir</span>
+                </div>
+
+                <div class="paydeck wcard" data-card-idx="1" data-pos="1" role="button" tabindex="0" aria-label="Kanal Pembayaran Tunai">
+                  <div class="wcard__top">
+                    <span class="cur" aria-hidden="true">Rp</span>
+                    <b>Tunai</b>
+                    <span class="wcard__pct" id="ov-cash-pct">0%</span>
+                  </div>
+                  <span class="wcard__bal priv" id="ov-cash-val">-</span>
+                  <small class="wcard__lim" id="ov-cash-label">Penerimaan Tunai (Hari Ini)</small>
+                  <span class="wcard__state">Laci Kasir</span>
+                </div>
+
+                <div class="paydeck wcard" data-card-idx="2" data-pos="2" role="button" tabindex="0" aria-label="Kanal Pembayaran Kartu EDC">
+                  <div class="wcard__top">
+                    <span class="cur" aria-hidden="true">ED</span>
+                    <b>Kartu EDC</b>
+                    <span class="wcard__pct" id="ov-card-pct">0%</span>
+                  </div>
+                  <span class="wcard__bal priv" id="ov-card-val">Rp 0</span>
+                  <small class="wcard__lim" id="ov-card-label">Penerimaan Kartu (Hari Ini)</small>
+                  <span class="wcard__state">Terminal Debit</span>
+                </div>
+
+                <div class="wcard">
+                  <div class="wcard__top">
+                    <span class="cur" aria-hidden="true">%</span>
+                    <b>Cashless</b>
+                  </div>
+                  <span class="wcard__bal num" id="ov-cashless-ratio">0% Cashless</span>
+                  <small class="wcard__lim">Proporsi transaksi non-tunai</small>
+                  <div class="meter"><i id="ov-cashless-bar" style="width:0%"></i></div>
+                  <span class="wcard__state" id="cstack-meta-mdr">0 Struk</span>
+                </div>
+              </div>
+
+              <div class="cstack__footbar">
+                <div class="cstack__meta" style="flex:1;">
+                  <div><small>Kanal Fokus</small><b id="cstack-meta-status">QRIS · Konfirmasi Kasir</b></div>
+                  <div><small>Cakupan</small><b id="cstack-meta-settle">Hari Ini</b></div>
+                  <div style="display:flex;align-items:center;justify-content:flex-end;gap:6px;">
+                    <button class="ibtn" type="button" id="cstack-prev" aria-label="Kanal Sebelumnya" style="width:28px;height:28px;">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m15 18-6-6 6-6"></path></svg>
+                    </button>
+                    <div class="cstack__dots" id="cstack-dots">
+                      <button type="button" data-dot="0" aria-current="true" aria-label="QRIS"></button>
+                      <button type="button" data-dot="1" aria-label="Tunai"></button>
+                      <button type="button" data-dot="2" aria-label="Kartu EDC"></button>
+                    </div>
+                    <button class="ibtn" type="button" id="cstack-next" aria-label="Kanal Berikutnya" style="width:28px;height:28px;">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </article>
+
           <article class="card ov-bal">
             <div class="ov-bal__top">
               <div>
                 <div class="ov-bal__label">
-                  <span id="ov-hero-title">Total Penjualan Kotor (Gross)</span>
-                  <span class="delta delta--flat" id="ov-hero-delta">Memuat</span>
+                  <span>Tren Pendapatan Cabang</span>
                 </div>
-                <div class="ov-bal__fig priv" id="ov-hero-rev">Rp 0</div>
                 <div class="ov-bal__sub">
-                  <span id="ov-hero-subtext">Memuat ringkasan periode...</span>
-                  <span>·</span>
-                  <span id="ov-period-tax-note">Pajak dihitung dari nilai struk tersimpan</span>
+                  <span>Grafik agregasi transaksi selesai per slot waktu pada rentang terpilih</span>
                 </div>
               </div>
-              <div class="seg" role="group" aria-label="Rentang Waktu Ringkasan" id="ov-range-seg">
+              <div class="seg seg--accent" role="group" aria-label="Rentang Waktu Ringkasan" id="ov-range-seg">
                 <button type="button" data-range="today" aria-pressed="true" class="is-active">Hari Ini</button>
                 <button type="button" data-range="7d" aria-pressed="false">7 Hari</button>
                 <button type="button" data-range="30d" aria-pressed="false">30 Hari</button>
@@ -211,13 +349,13 @@
               <svg class="area__svg" viewBox="0 0 640 170" preserveAspectRatio="none" aria-hidden="true">
                 <defs>
                   <linearGradient id="areaGrad" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stop-color="var(--accent)" stop-opacity="0.08"></stop>
+                    <stop offset="0%" stop-color="var(--accent)" stop-opacity="0.24"></stop>
                     <stop offset="100%" stop-color="var(--accent)" stop-opacity="0"></stop>
                   </linearGradient>
                 </defs>
                 <path id="ov-area-fill" d="M0,166 L640,166 L640,170 L0,170 Z" fill="url(#areaGrad)"></path>
-                <path id="ov-area-line" d="M0,166 L640,166" fill="none" stroke="var(--accent)" stroke-width="1.8" stroke-linecap="round"></path>
-                <circle id="ov-area-dot" cx="640" cy="166" r="3.5" fill="var(--card)" stroke="var(--accent)" stroke-width="2"></circle>
+                <path id="ov-area-line" d="M0,166 L640,166" fill="none" stroke="var(--accent)" stroke-width="2.4" stroke-linecap="round"></path>
+                <circle id="ov-area-dot" cx="640" cy="166" r="4.5" fill="var(--card)" stroke="var(--accent)" stroke-width="2.5"></circle>
               </svg>
               <div class="area__empty" id="ov-chart-empty">Memuat data grafik penjualan...</div>
               <div class="area__x" id="ov-area-x"></div>
@@ -229,141 +367,10 @@
                 <span>Belum ada komposisi kategori pada periode ini.</span>
               </div>
             </div>
-
-            <div class="ov-bal__accs">
-              <div class="ov-acc">
-                <div class="ov-acc__top"><span>Total Pesanan</span><span class="delta delta--flat" id="ov-kpi-orders-badge">Periode</span></div>
-                <div class="ov-acc__val num" id="ov-kpi-orders">0 Struk</div>
-                <div class="ov-acc__meta" id="ov-kpi-orders-meta">Belum ada pesanan pada periode ini</div>
-              </div>
-              <div class="ov-acc">
-                <div class="ov-acc__top"><span>Rata-rata Struk (AOV)</span><span class="delta delta--flat">Aktual</span></div>
-                <div class="ov-acc__val num priv" id="ov-kpi-aov">-</div>
-                <div class="ov-acc__meta" id="ov-kpi-aov-meta">0 item per transaksi</div>
-              </div>
-              <div class="ov-acc">
-                <div class="ov-acc__top"><span>Total Cup &amp; Porsi</span><span class="delta delta--flat">Terjual</span></div>
-                <div class="ov-acc__val num" id="ov-kpi-items">0 Item</div>
-                <div class="ov-acc__meta" id="ov-kpi-best-menu">Belum ada menu terjual</div>
-              </div>
-            </div>
           </article>
+        </div>
 
-          <!-- Interactive Payment Methods Card Stack (4 cols) -->
-          <article class="card ov-cards">
-            <div class="chead">
-              <div>
-                <h2>Metode Pembayaran Kasir</h2>
-                <p id="cstack-sub">Rekap sesuai cabang &amp; periode terpilih</p>
-              </div>
-              <a class="chead__link" href="#reports" data-goto-view="reports">Laporan</a>
-            </div>
-
-            <div class="cstack">
-              <div class="cstack__pile" id="cstack-pile">
-                <!-- Card 0: QRIS -->
-                <div class="paydeck paydeck--1" data-card-idx="0" data-pos="0" role="button" tabindex="0" aria-label="Kanal Pembayaran QRIS">
-                  <div class="paydeck__inner">
-                    <div class="paydeck__row">
-                      <span class="paydeck__tag">QRIS · Konfirmasi Kasir</span>
-                      <span class="paydeck__brand">NOMCHERRY POS</span>
-                    </div>
-                    <div class="paydeck__mid">
-                      <span class="paydeck__chip" aria-hidden="true"></span>
-                      <span class="paydeck__num">KANAL QRIS</span>
-                    </div>
-                    <div class="paydeck__row">
-                      <div class="paydeck__bal">
-                        <small id="ov-qris-label">Penerimaan QRIS (Hari Ini)</small>
-                        <strong class="priv" id="ov-qris-val">Memuat...</strong>
-                      </div>
-                      <div class="paydeck__exp">
-                        <small>Porsi QRIS</small>
-                        <b id="ov-qris-pct">0%</b>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                <!-- Card 1: Cash Drawer -->
-                <div class="paydeck paydeck--2" data-card-idx="1" data-pos="1" role="button" tabindex="0" aria-label="Kanal Pembayaran Tunai">
-                  <div class="paydeck__inner">
-                    <div class="paydeck__row">
-                      <span class="paydeck__tag">Kasir Tunai</span>
-                      <span class="paydeck__brand">TUNAI / CASH</span>
-                    </div>
-                    <div class="paydeck__mid">
-                      <span class="paydeck__chip" aria-hidden="true"></span>
-                      <span class="paydeck__num">KANAL TUNAI</span>
-                    </div>
-                    <div class="paydeck__row">
-                      <div class="paydeck__bal">
-                        <small id="ov-cash-label">Penerimaan Tunai (Hari Ini)</small>
-                        <strong class="priv" id="ov-cash-val">-</strong>
-                      </div>
-                      <div class="paydeck__exp">
-                        <small>Porsi Tunai</small>
-                        <b id="ov-cash-pct">0%</b>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                <!-- Card 2: EDC Card -->
-                <div class="paydeck paydeck--3" data-card-idx="2" data-pos="2" role="button" tabindex="0" aria-label="Kanal Pembayaran Kartu EDC">
-                  <div class="paydeck__inner">
-                    <div class="paydeck__row">
-                      <span class="paydeck__tag">Terminal EDC</span>
-                      <span class="paydeck__brand">KARTU DEBIT</span>
-                    </div>
-                    <div class="paydeck__mid">
-                      <span class="paydeck__chip" aria-hidden="true"></span>
-                      <span class="paydeck__num">KANAL EDC</span>
-                    </div>
-                    <div class="paydeck__row">
-                      <div class="paydeck__bal">
-                        <small id="ov-card-label">Penerimaan Kartu (Hari Ini)</small>
-                        <strong class="priv" id="ov-card-val">Rp 0</strong>
-                      </div>
-                      <div class="paydeck__exp">
-                        <small>Porsi Kartu</small>
-                        <b id="ov-card-pct">0%</b>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              <div class="cstack__bar">
-                <button class="ibtn" type="button" id="cstack-prev" aria-label="Kartu Pembayaran Sebelumnya">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m15 18-6-6 6-6"></path></svg>
-                </button>
-                <div class="cstack__dots" id="cstack-dots">
-                  <button type="button" data-dot="0" aria-current="true" aria-label="Tampilkan Kartu QRIS"></button>
-                  <button type="button" data-dot="1" aria-label="Tampilkan Kartu Tunai"></button>
-                  <button type="button" data-dot="2" aria-label="Tampilkan Kartu EDC"></button>
-                </div>
-                <button class="ibtn" type="button" id="cstack-next" aria-label="Kartu Pembayaran Berikutnya">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg>
-                </button>
-              </div>
-
-              <div class="cstack__meta">
-                <div><small>Mode Pencatatan</small><b id="cstack-meta-status">Konfirmasi Kasir</b></div>
-                <div><small>Jumlah Transaksi</small><b id="cstack-meta-mdr">0 Struk</b></div>
-                <div><small>Cakupan Data</small><b id="cstack-meta-settle">Hari Ini</b></div>
-              </div>
-
-              <div class="cstack__limit">
-                <div class="cstack__limit-top">
-                  <span>Rasio Pembayaran Non-Tunai</span>
-                  <b class="num" id="ov-cashless-ratio">0% Cashless</b>
-                </div>
-                <div class="meter"><i id="ov-cashless-bar" style="width:0%"></i></div>
-              </div>
-            </div>
-          </article>
-
+        <div class="ov-grid">
           <!-- Persediaan Stok Prioritas Cabang (7 cols) -->
           <article class="card ov-jars">
             <div class="chead">
@@ -396,7 +403,7 @@
               <div><dt>Penjualan Kotor (Gross)</dt><dd class="num priv" id="ov-gross-val">Rp 0</dd></div>
               <div><dt>Penjualan Bersih Sebelum Pajak (Nett)</dt><dd class="num priv" id="ov-nett-val">Rp 0</dd></div>
               <div><dt>Potongan Promo Tercatat</dt><dd class="num priv" id="ov-disc-val">Rp 0</dd></div>
-              <div><dt>Target Shift &amp; Kas Awal Laci</dt><dd class="num" style="color:var(--muted);font-weight:500;" id="ov-config-note">Belum dikonfigurasi</dd></div>
+              <div><dt>Tarif Pajak PB1 Berlaku</dt><dd class="num" id="ov-active-tax-rate">10%</dd></div>
             </dl>
           </article>
 
@@ -494,7 +501,7 @@
               </div>
               <div class="field" id="field-table-num">
                 <label for="cart-table-num">Nomor Meja (Wajib Dine-In)</label>
-                <input type="text" id="cart-table-num" placeholder="Contoh: Meja 04" value="Meja 04" maxlength="40">
+                <input type="text" id="cart-table-num" placeholder="Contoh: Meja 04" value="" maxlength="40">
               </div>
               <div class="field field--full" id="field-delivery-note" style="display:none;">
                 <label for="cart-delivery-note">Alamat / Catatan Pengiriman (Delivery)</label>
@@ -630,7 +637,7 @@
             <div class="toolbar__left">
               <div class="input">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
-                <input type="search" id="orders-search-input" aria-label="Cari nomor struk atau pelanggan" placeholder="Cari nomor struk atau nama pelanggan...">
+                <input type="search" id="orders-search-input" aria-label="Cari nomor struk atau pelanggan" placeholder="Cari struk / pelanggan...">
               </div>
               <div class="chips" id="orders-status-chips">
                 <button type="button" class="chip is-active" data-ord-status="all" aria-pressed="true">Semua Status</button>
@@ -673,7 +680,7 @@
           <div class="phead__right">
             <div class="input">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
-              <input type="search" id="catalog-search-input" aria-label="Cari menu di katalog" placeholder="Cari nama menu atau kode...">
+              <input type="search" id="catalog-search-input" aria-label="Cari menu di katalog" placeholder="Cari menu atau kode...">
             </div>
             <button class="btn btn--primary" type="button" id="add-menu-btn">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>
@@ -682,12 +689,19 @@
           </div>
         </div>
 
-        <div class="chips" id="catalog-filter-chips">
-          <button type="button" class="chip is-active" data-cat-filter="all" aria-pressed="true">Semua Kategori</button>
-          <button type="button" class="chip" data-cat-filter="Minuman" aria-pressed="false">Minuman</button>
-          <button type="button" class="chip" data-cat-filter="Makanan" aria-pressed="false">Makanan</button>
-          <button type="button" class="chip" data-cat-filter="Snack" aria-pressed="false">Snack &amp; Pastry</button>
-          <button type="button" class="chip" data-cat-filter="Dessert" aria-pressed="false">Dessert</button>
+        <div class="toolbar" style="margin-bottom:14px;">
+          <div class="chips" id="catalog-filter-chips">
+            <button type="button" class="chip is-active" data-cat-filter="all" aria-pressed="true">Semua Kategori</button>
+            <button type="button" class="chip" data-cat-filter="Minuman" aria-pressed="false">Minuman</button>
+            <button type="button" class="chip" data-cat-filter="Makanan" aria-pressed="false">Makanan</button>
+            <button type="button" class="chip" data-cat-filter="Snack" aria-pressed="false">Snack &amp; Pastry</button>
+            <button type="button" class="chip" data-cat-filter="Dessert" aria-pressed="false">Dessert</button>
+          </div>
+          <select class="select" id="catalog-status-select" aria-label="Filter Status Menu">
+            <option value="active">Menu Aktif</option>
+            <option value="inactive">Menu Nonaktif</option>
+            <option value="all">Semua Status</option>
+          </select>
         </div>
 
         <div class="pos-grid" id="catalog-manage-grid"></div>
@@ -703,6 +717,7 @@
             <p class="phead__sub">Satu tanggal kedaluwarsa aktif per item cabang · Item kedaluwarsa otomatis diblokir di POS</p>
           </div>
           <div class="phead__right">
+            <button class="btn" type="button" id="stock-reconciliation-btn">Rekonsiliasi Ledger</button>
             <button class="btn" type="button" id="stock-opname-btn">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 11l3 3L22 4"></path><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path></svg>
               <span>Stock Opname Fisik</span>
@@ -748,7 +763,7 @@
             <div class="toolbar__left">
               <div class="input">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
-                <input type="search" id="inv-search-input" aria-label="Cari item stok" placeholder="Cari nama item atau kode menu...">
+                <input type="search" id="inv-search-input" aria-label="Cari item stok" placeholder="Cari menu / kode...">
               </div>
               <div class="chips" id="inv-status-chips">
                 <button type="button" class="chip is-active" data-inv-status="all" aria-pressed="true">Semua</button>
@@ -849,7 +864,7 @@
             <div class="chead">
               <div>
                 <h2>Tren Pendapatan Bulanan (6 Bulan Terakhir)</h2>
-                <p>Berdasarkan transaksi selesai pada cabang terpilih</p>
+                <p id="reports-bars-sub">Berdasarkan transaksi selesai pada cabang terpilih</p>
               </div>
             </div>
             <div class="bars-scroll">
@@ -902,7 +917,6 @@
           </div>
           <div class="phead__right">
             <span class="pill pill--warn">Fitur Belum Diaktifkan</span>
-            <button class="btn" type="button" id="add-member-btn" disabled aria-disabled="true" title="Modul loyalitas belum diaktifkan">Registrasi Member (Belum Aktif)</button>
           </div>
         </div>
 
@@ -922,10 +936,17 @@
           </div>
         </div>
 
+        <nav class="tabs" aria-label="Navigasi Bagian Pengaturan">
+          <a href="#settings-profile-anchor" aria-current="page">Profil &amp; Tampilan</a>
+          <a href="#settings-branch-anchor">Bisnis &amp; Cabang</a>
+          <a href="#settings-security-anchor">Keamanan Akun</a>
+          <a href="#admin-users-card">Staf Operasional</a>
+        </nav>
+
         <div class="inline-alert inline-alert--warn" id="must-change-pwd-banner" role="alert" style="display:none;"></div>
 
         <div class="st-grid">
-          <div class="st-side">
+          <div class="st-side" id="settings-profile-anchor">
             <article class="card st-me">
               <div class="av av--xl" id="st-avatar">NC</div>
               <h2 id="st-name">-</h2>
@@ -966,7 +987,7 @@
             </article>
 
             <!-- Change Own Password (All Roles) -->
-            <article class="card">
+            <article class="card" id="settings-security-anchor">
               <div class="chead">
                 <div>
                   <h2>Keamanan Akun: Ubah Kata Sandi</h2>
@@ -995,7 +1016,7 @@
           </div>
 
           <!-- Business & Branch Operational Settings + Admin User Management -->
-          <div class="st-main">
+          <div class="st-main" id="settings-branch-anchor">
             <article class="card">
               <div class="chead">
                 <div>
@@ -1195,7 +1216,7 @@
       </div>
       <div class="field">
         <label for="crud-menu-img">URL Foto Produk (Opsional)</label>
-        <input type="url" id="crud-menu-img" placeholder="https://images.unsplash.com/...">
+        <input type="text" id="crud-menu-img" placeholder="https://... atau assets/logo.png" maxlength="500">
       </div>
       <div class="field">
         <label for="crud-menu-exp">Tanggal Kedaluwarsa (Opsional)</label>
@@ -1488,6 +1509,28 @@
 </div>
 
 <div class="toast-stack" id="toast-stack" aria-live="polite" aria-atomic="false"></div>
+
+<!-- ============================================================
+     MODAL 9: READ-ONLY STOCK RECONCILIATION REPORT
+     ============================================================ -->
+<div class="modal-backdrop" id="stock-reconciliation-modal" role="dialog" aria-modal="true" aria-labelledby="recon-modal-title">
+  <div class="modal-box" style="max-width:740px;">
+    <div class="chead">
+      <div>
+        <h2 id="recon-modal-title">Audit Rekonsiliasi Ledger Stok</h2>
+        <p id="recon-modal-sub">Perbandingan saldo stok aktif cabang dengan akumulasi buku besar mutasi stok (baca-saja)</p>
+      </div>
+      <button type="button" class="ibtn" id="close-recon-modal-btn" aria-label="Tutup Dialog Rekonsiliasi">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"></path></svg>
+      </button>
+    </div>
+    <div id="recon-summary-strip" class="info-strip" style="margin-bottom:10px;">Memuat data rekonsiliasi...</div>
+    <div id="recon-items-container" style="max-height:360px;overflow-y:auto;border:1px solid var(--line);border-radius:10px;padding:8px;"></div>
+    <div style="display:flex;justify-content:flex-end;margin-top:12px;">
+      <button type="button" class="btn" id="close-recon-modal-btn-2">Tutup</button>
+    </div>
+  </div>
+</div>
 
 <script src="js/index-app.js" defer></script>
 </body>

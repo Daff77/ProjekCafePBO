@@ -86,12 +86,15 @@ npm start
 ### 2. Mode Demo / Evaluasi Lokal (Eksplisit)
 Untuk mengisi 24 menu contoh, akun demo pengujian, dan sampel transaksi secara eksplisit:
 
+> **Catatan Konfigurasi:** Mode demo ditolak jika `NODE_ENV=production` sebagai pengaman produksi. Jika Anda menyalin `.env.example` ke `.env` untuk evaluasi lokal, ubah `NODE_ENV=development` di `.env` atau jalankan dengan `NODE_ENV=development`:
+
 ```bash
 cd ProjekCafePBO/nomcherry-web
-npm run start:demo
+NODE_ENV=development npm run start:demo
 ```
-Atau melalui launcher Windows:
+Atau di Windows Command Prompt / melalui launcher Windows (pastikan `.env` memakai `NODE_ENV=development` atau set variabel lingkungan sebelum menjalankan):
 ```bat
+set NODE_ENV=development
 start-web.bat --demo
 ```
 
@@ -130,8 +133,8 @@ cd ProjekCafePBO/nomcherry-web
 # Membuat snapshot backup ke ProjekCafePBO/backups/
 npm run db:backup
 
-# Memulihkan database dari file backup terverifikasi
-npm run db:rollback -- ../../backups/<nama-file-backup>.db
+# Memulihkan database dari file backup terverifikasi (pastikan server berhenti)
+npm run db:rollback -- ../backups/<nama-file-backup>.db
 ```
 
 ---

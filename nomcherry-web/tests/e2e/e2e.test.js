@@ -85,6 +85,15 @@ async function goTo(targetPage, view) {
     await page.click('#checkout-btn');
     assert.strictEqual(await page.locator('#receipt-modal.is-open').count(), 0, 'Unconfirmed QRIS must not open receipt');
     await page.check('#qris-confirm-check');
+    // Background tax refresh while QRIS is checked must uncheck QRIS confirmation
+    db.run("UPDATE app_settings SET value = '20' WHERE key = 'tax_rate'");
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await page.waitForTimeout(350);
+    assert.strictEqual(await page.isChecked('#qris-confirm-check'), false, 'Background tax refresh must uncheck QRIS confirmation');
+    db.run("UPDATE app_settings SET value = '10' WHERE key = 'tax_rate'");
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await page.waitForTimeout(350);
+    await page.check('#qris-confirm-check');
     await page.click('#checkout-btn');
     await page.waitForSelector('#receipt-modal.is-open', { timeout: 10000 });
     let receiptText = await page.locator('#receipt-paper-content').innerText();
@@ -254,6 +263,29 @@ async function goTo(targetPage, view) {
     await page.waitForTimeout(600);
     const catalogText = await page.locator('#catalog-manage-grid').innerText();
     assert(catalogText.includes('E2E Test Menu'), 'created menu should appear in catalog');
+
+    // Edit newly created menu (which uses assets/logo.png) and save without URL validation blocking
+    const createdCard = page.locator('#catalog-manage-grid .prod-card', { hasText: 'E2E Test Menu' });
+    await createdCard.locator('[data-edit-menu]').click();
+    await page.waitForSelector('#menu-crud-modal.is-open', { timeout: 5000 });
+    await page.fill('#crud-menu-desc', 'Menu pengujian E2E teredit');
+    await page.click('#menu-crud-form button[type="submit"]');
+    await page.waitForTimeout(500);
+    assert((await page.locator('#catalog-manage-grid').innerText()).includes('Menu pengujian E2E teredit'), 'Edited menu with assets/logo.png must save cleanly');
+
+    // Soft-deactivate and reactivate via Menu Nonaktif filter
+    await createdCard.locator('[data-delete-menu]').click();
+    await page.waitForSelector('#confirm-modal.is-open', { timeout: 5000 });
+    await page.click('#confirm-accept-btn');
+    await page.waitForTimeout(450);
+    await page.selectOption('#catalog-status-select', 'inactive');
+    await page.waitForTimeout(200);
+    const inactiveCard = page.locator('#catalog-manage-grid .prod-card', { hasText: 'E2E Test Menu' });
+    await inactiveCard.locator('[data-activate-menu]').click();
+    await page.waitForTimeout(450);
+    await page.selectOption('#catalog-status-select', 'active');
+    await page.waitForTimeout(200);
+    assert((await page.locator('#catalog-manage-grid').innerText()).includes('E2E Test Menu'), 'Reactivated menu must return to active catalog');
 
     // 9. Branch Switcher Persistence (CBG001 -> CBG002 -> CBG001) & Non-Empty Cart Confirmation (Finding #1)
     await page.selectOption('#branch-selector', 'CBG002');
@@ -533,6 +565,7 @@ async function goTo(targetPage, view) {
 
     await page.click('#checkout-btn');
     await page.getByRole('button', { name: 'Cek & Pulihkan Transaksi' }).waitFor();
+    const expectedPendingTotalText = await page.locator('#cart-total-val').innerText();
     assert(originalReceipt, 'First checkout must commit before dropping its response');
     assert.strictEqual(countOrders(), beforeLostResponse + 1);
     await page.evaluate(() => window.dispatchEvent(new Event('online')));
@@ -540,7 +573,21 @@ async function goTo(targetPage, view) {
     assert(await page.getByRole('button', { name: 'Cek & Pulihkan Transaksi' }).isVisible());
     assert(!(await page.isVisible('#clear-cart-btn')));
 
+    // Raise tax rate to 20% while pending checkout is unresolved -> reloaded pending cart must keep frozen original total (including legacy HEAD shape without frozenTotals)
+    await page.evaluate(() => {
+        const key = Object.keys(sessionStorage).find(k => k.startsWith('nomcherry_checkout:'));
+        const cur = JSON.parse(sessionStorage.getItem(key));
+        delete cur.frozenTotals;
+        delete cur.cartPreview;
+        sessionStorage.setItem(key, JSON.stringify(cur));
+    });
+    db.run("UPDATE app_settings SET value = '20' WHERE key = 'tax_rate'");
     await page.reload();
+    await page.waitForSelector('#view-pos.is-active', { timeout: 5000 });
+    await page.waitForTimeout(300);
+    const reloadedCartTotal = await page.locator('#cart-total-val').innerText();
+    assert.strictEqual(reloadedCartTotal.trim(), expectedPendingTotalText.trim(), 'Reloaded pending checkout must display frozen original total even if live tax changed');
+    db.run("UPDATE app_settings SET value = '10' WHERE key = 'tax_rate'");
     const retry = page.waitForRequest(req => req.url().endsWith('/api/orders') && req.method() === 'POST');
     await page.getByRole('button', { name: 'Cek & Pulihkan Transaksi' }).click();
     const retriedRequest = await retry;
@@ -550,8 +597,152 @@ async function goTo(targetPage, view) {
     assert((await page.locator('#receipt-paper-content').innerText()).includes(originalReceipt.nomor_struk));
     assert.strictEqual(countOrders(), beforeLostResponse + 1);
     assert.strictEqual(db.get("SELECT stok FROM stok_cabang WHERE id_cabang = 'CBG001' AND id_menu = ?", [lastStock.id_menu]).stok, 0);
+    await page.click('#close-receipt-btn');
 
-    console.log('E2E passed, including checkout recovery after a lost response, stock refresh, and reload.');
+    // Verify definitive 409 STOCK_CHANGED unlocks cart & promo chip resets on checkout
+    await page.click('#pos-discount-chips button[data-disc="5000"]');
+    await page.click('#pos-order-type-seg button[data-type="Takeaway"]');
+    await page.click('#pos-pay-method-seg button[data-pay="Cash"]');
+    await page.locator('#pos-products-grid .prod-card:not(.is-out)').first().click();
+    await page.route('**/api/orders', async route => {
+        await route.fulfill({
+            status: 409,
+            contentType: 'application/json',
+            body: JSON.stringify({ success: false, code: 'STOCK_CHANGED', message: 'Stok berubah saat uji E2E' })
+        });
+    }, { times: 1 });
+    await page.click('#checkout-btn');
+    await page.waitForTimeout(450);
+    assert.strictEqual(await page.locator('#checkout-btn-label').innerText(), 'Bayar & Cetak Struk Thermal', 'Definitive 409 STOCK_CHANGED must unlock cart back to normal checkout');
+    await page.click('#clear-cart-btn');
+    assert.strictEqual(await page.locator('#cart-discount-val').innerText(), '-', 'Clear cart must reset manual promo discount');
+
+    // Verify price-only change updates cart total after 409 PRICE_OR_TAX_CHANGED and retry succeeds
+    const priceTestMenu = db.get("SELECT id_menu, nama_menu, harga FROM menu WHERE id_menu = 'MNU002'");
+    assert(priceTestMenu, 'MNU002 must exist for price change E2E');
+    db.run("UPDATE stok_cabang SET stok = 10, tanggal_kadaluarsa = NULL WHERE id_cabang = 'CBG001' AND id_menu = 'MNU002'");
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await page.waitForTimeout(300);
+    await page.click(`[data-add-menu="${priceTestMenu.id_menu}"]`);
+    await page.click('#pos-order-type-seg button[data-type="Takeaway"]');
+    await page.click('#pos-pay-method-seg button[data-pay="QRIS"]');
+    await page.check('#qris-confirm-check');
+    const newServerPrice = Number(priceTestMenu.harga) + 5000;
+    db.run('UPDATE menu SET harga = ? WHERE id_menu = ?', [newServerPrice, priceTestMenu.id_menu]);
+    await page.click('#checkout-btn');
+    await page.waitForTimeout(500);
+    assert.strictEqual(await page.locator('#checkout-btn-label').innerText(), 'Bayar & Cetak Struk Thermal', '409 PRICE_OR_TAX_CHANGED must unlock checkout');
+    assert.strictEqual(await page.isChecked('#qris-confirm-check'), false, '409 PRICE_OR_TAX_CHANGED must uncheck QRIS confirmation for the higher bill');
+    const updatedCartTotalText = await page.locator('#cart-total-val').innerText();
+    const expectedNewTotalFormatted = Math.round(newServerPrice * 1.1).toLocaleString('id-ID');
+    assert(updatedCartTotalText.includes(expectedNewTotalFormatted), `Cart total (${updatedCartTotalText}) must refresh to new price total (${expectedNewTotalFormatted})`);
+    await page.check('#qris-confirm-check');
+    // Background tax refresh while QRIS is checked must uncheck QRIS confirmation
+    db.run("UPDATE app_settings SET value = '20' WHERE key = 'tax_rate'");
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await page.waitForTimeout(350);
+    assert.strictEqual(await page.isChecked('#qris-confirm-check'), false, 'Background tax refresh must uncheck QRIS confirmation');
+    db.run("UPDATE app_settings SET value = '10' WHERE key = 'tax_rate'");
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await page.waitForTimeout(350);
+
+    // Saving a tax change in Settings while QRIS is checked must also uncheck QRIS confirmation
+    await page.check('#qris-confirm-check');
+    await goTo(page, 'settings');
+    await page.fill('#set-tax-rate', '20');
+    await page.click('#save-settings-btn');
+    await page.waitForTimeout(400);
+    await goTo(page, 'pos');
+    assert.strictEqual(await page.isChecked('#qris-confirm-check'), false, 'Saving tax change in Settings must uncheck QRIS confirmation');
+
+    // Recovering an uncommitted legacy QRIS checkout (without expected_total) must send saved total as expected_total and hit 409 when tax changed
+    await goTo(page, 'settings');
+    await page.fill('#set-tax-rate', '10');
+    await page.click('#save-settings-btn');
+    await page.waitForTimeout(400);
+    await goTo(page, 'pos');
+    await page.check('#qris-confirm-check');
+    await page.route('**/api/orders', async route => {
+        await route.abort('connectionreset');
+    }, { times: 1 });
+    await page.click('#checkout-btn');
+    await page.getByRole('button', { name: 'Cek & Pulihkan Transaksi' }).waitFor();
+    await page.evaluate(() => {
+        const key = Object.keys(sessionStorage).find(k => k.startsWith('nomcherry_checkout:'));
+        const cur = JSON.parse(sessionStorage.getItem(key));
+        delete cur.request.expected_total;
+        sessionStorage.setItem(key, JSON.stringify(cur));
+    });
+    db.run("UPDATE app_settings SET value = '20' WHERE key = 'tax_rate'");
+    await page.reload();
+    await page.waitForSelector('#view-pos.is-active', { timeout: 5000 });
+    await page.getByRole('button', { name: 'Cek & Pulihkan Transaksi' }).click();
+    await page.waitForTimeout(450);
+    assert.strictEqual(await page.locator('#checkout-btn-label').innerText(), 'Bayar & Cetak Struk Thermal', 'Legacy uncommitted recovery must hit 409 PRICE_OR_TAX_CHANGED instead of billing the higher tax');
+    db.run("UPDATE app_settings SET value = '10' WHERE key = 'tax_rate'");
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await page.waitForTimeout(350);
+
+    await page.check('#qris-confirm-check');
+    await page.click('#checkout-btn');
+    await page.waitForSelector('#receipt-modal.is-open', { timeout: 5000 });
+    await page.click('#close-receipt-btn');
+
+    // Verify Overview kitchen queue "Lihat semua" button navigates to Pesanan & Dapur when > 8 pending orders exist
+    for (let k = 1; k <= 9; k++) {
+        db.run(
+            `INSERT INTO pesanan (id_pesanan, id_pengguna, id_cabang, nama_pelanggan, jenis_pesanan, nomor_meja, tanggal_pesanan, subtotal, pajak, tarif_pajak, diskon, total, status, status_dapur)
+             VALUES (?, 'USR001', 'CBG001', ?, 'Takeaway', '-', ?, 10000, 1000, 10, 0, 11000, 'completed', 'pending')`,
+            [`PSNQ9${k}`, `Antrean ${k}`, new Date().toISOString()]
+        );
+    }
+    await goTo(page, 'overview');
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await page.waitForSelector('#ov-kitchen-queue [data-goto-view="orders"]', { timeout: 5000 });
+    await page.click('#ov-kitchen-queue [data-goto-view="orders"]');
+    await page.waitForSelector('#view-orders.is-active', { timeout: 5000 });
+
+    // Unpaid (status='pending') order must show Belum Lunas, not Lunas / TOTAL LUNAS
+    db.run(
+        `INSERT INTO pesanan (id_pesanan, id_pengguna, id_cabang, nama_pelanggan, jenis_pesanan, nomor_meja, tanggal_pesanan, subtotal, pajak, tarif_pajak, diskon, total, status, status_dapur)
+         VALUES ('PSNPEND1', 'USR001', 'CBG001', 'Pelanggan Pending Uji', 'Takeaway', '-', ?, 10000, 1000, 10, 0, 11000, 'pending', 'pending')`,
+        [new Date().toISOString()]
+    );
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await page.waitForTimeout(350);
+    const pendingRow = page.locator('#orders-activity-list .ac-row', { hasText: 'Pelanggan Pending Uji' });
+    const pendingRowFull = await pendingRow.innerText();
+    assert(!pendingRowFull.includes('Cash'), 'Pending order without payment must not display Cash');
+    const pendingStatusPill = (await pendingRow.locator('.ac-row__status .pill').first().textContent()).trim();
+    assert.strictEqual(pendingStatusPill, 'Belum Lunas', `Pending order row pill must be "Belum Lunas", got "${pendingStatusPill}"`);
+    await pendingRow.locator('[data-open-receipt]').click();
+    await page.waitForSelector('#receipt-modal.is-open', { timeout: 5000 });
+    const pendingReceiptText = await page.locator('#receipt-paper-content').innerText();
+    assert(
+        pendingReceiptText.includes('BELUM LUNAS') &&
+        pendingReceiptText.includes('Menunggu Pembayaran') &&
+        !pendingReceiptText.includes('TOTAL LUNAS') &&
+        !pendingReceiptText.includes('Tunai Diterima'),
+        'Pending order receipt must show BELUM LUNAS and must not claim Tunai Diterima'
+    );
+    await page.click('#close-receipt-btn');
+
+    // Verify branch switch clears stale inventory immediately and never leaves CBG002 rows under CBG001 after double failure
+    await goTo(page, 'inventory');
+    await page.waitForTimeout(300);
+    await page.route('**/api/stock/logs*', async route => {
+        await route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ success: false, message: 'Simulasi gagal log stok' }) });
+    }, { times: 1 });
+    await page.route('**/api/menu?cabang=CBG001*', async route => {
+        await route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ success: false, message: 'Simulasi gagal reload CBG001' }) });
+    }, { times: 1 });
+    await page.selectOption('#branch-selector', 'CBG002');
+    await page.waitForTimeout(700);
+    assert.strictEqual(await page.locator('#branch-selector').inputValue(), 'CBG001', 'Failed branch switch must revert selector back to CBG001');
+    const invBodyText = await page.locator('#inventory-rows-container').innerText();
+    assert(!invBodyText.includes('Cabang Timur'), 'Failed branch switch rollback must never display CBG002 inventory under CBG001 header');
+
+    console.log('E2E passed, including checkout recovery after a lost response, 409 unlock, price refresh, branch revert, menu edit/reactivate, and reload.');
 })().catch(err => {
     console.error('E2E test failed:', err.message);
     process.exitCode = 1;

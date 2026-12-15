@@ -20,9 +20,92 @@ function ensureDir(dirPath) {
     }
 }
 
+function isSameOrSidecarPath(candidatePath, targetPath) {
+    const resolvedCandidate = path.resolve(candidatePath).toLowerCase();
+    const resolvedTarget = path.resolve(targetPath).toLowerCase();
+    return ['', '-wal', '-shm', '-journal'].some(suffix => resolvedCandidate === resolvedTarget + suffix);
+}
+
+function stageCleanDatabaseSnapshot(sourceDbPath, stagedOutPath, stagingDir) {
+    const hasHotJournal = fs.existsSync(`${sourceDbPath}-journal`);
+
+    const copyAndVacuumReadWrite = () => {
+        const srcCopyDir = path.join(stagingDir, 'src');
+        const srcCopyDb = path.join(srcCopyDir, 'source.db');
+        ensureDir(srcCopyDir);
+        try {
+            for (const suffix of ['', '-wal', '-shm', '-journal']) {
+                const srcSide = `${sourceDbPath}${suffix}`;
+                if (fs.existsSync(srcSide)) {
+                    fs.copyFileSync(srcSide, `${srcCopyDb}${suffix}`);
+                }
+            }
+
+            const srcDb = new DatabaseSync(srcCopyDb);
+            try {
+                const row = srcDb.prepare('PRAGMA integrity_check').get();
+                if (!row || row.integrity_check !== 'ok') {
+                    throw new Error(`Integritas file database gagal: ${JSON.stringify(row)}`);
+                }
+                srcDb.prepare('VACUUM INTO ?').run(stagedOutPath);
+            } finally {
+                srcDb.close();
+            }
+        } finally {
+            if (fs.existsSync(srcCopyDir)) {
+                try { fs.rmSync(srcCopyDir, { recursive: true, force: true }); } catch (e) {}
+            }
+        }
+    };
+
+    if (hasHotJournal) {
+        copyAndVacuumReadWrite();
+    } else {
+        // Use SQLite's own transactional read snapshot across main DB + WAL when no hot rollback journal exists.
+        try {
+            const srcDb = new DatabaseSync(sourceDbPath, { readOnly: true });
+            try {
+                srcDb.prepare('VACUUM INTO ?').run(stagedOutPath);
+            } finally {
+                srcDb.close();
+            }
+        } catch (err) {
+            if (!err || !String(err.message || '').includes('readonly')) {
+                throw err;
+            }
+            if (fs.existsSync(stagedOutPath)) {
+                try { fs.unlinkSync(stagedOutPath); } catch (e) {}
+            }
+            copyAndVacuumReadWrite();
+        }
+    }
+
+    const checkDb = new DatabaseSync(stagedOutPath, { readOnly: true });
+    try {
+        const row = checkDb.prepare('PRAGMA integrity_check').get();
+        if (!row || row.integrity_check !== 'ok') {
+            throw new Error(`Integritas file snapshot gagal: ${JSON.stringify(row)}`);
+        }
+    } finally {
+        checkDb.close();
+    }
+}
+
+function publishFileExclusively(stagedPath, outPath) {
+    try {
+        fs.linkSync(stagedPath, outPath);
+    } catch (linkErr) {
+        if (!['EXDEV', 'EPERM', 'ENOTSUP', 'EACCES', 'EINVAL'].includes(linkErr && linkErr.code)) {
+            throw linkErr;
+        }
+        fs.copyFileSync(stagedPath, outPath, fs.constants.COPYFILE_EXCL);
+    }
+}
+
 function createBackup(targetDbPath = defaultDbPath, explicitOutPath = null) {
-    if (!fs.existsSync(targetDbPath)) {
-        throw new Error(`File database tidak ditemukan: ${targetDbPath}`);
+    const resolvedSource = path.resolve(targetDbPath);
+    if (!fs.existsSync(resolvedSource)) {
+        throw new Error(`File database tidak ditemukan: ${resolvedSource}`);
     }
 
     ensureDir(backupRoot);
@@ -31,49 +114,113 @@ function createBackup(targetDbPath = defaultDbPath, explicitOutPath = null) {
         ? path.resolve(explicitOutPath)
         : path.join(backupRoot, `nomcherry-backup-${stamp}.db`);
 
-    ensureDir(path.dirname(outPath));
+    if (isSameOrSidecarPath(outPath, resolvedSource)) {
+        throw new Error('Lokasi output backup tidak boleh sama dengan file database sumber atau sidecar-nya.');
+    }
     if (fs.existsSync(outPath)) {
-        fs.unlinkSync(outPath);
+        throw new Error(`File tujuan backup sudah ada: ${outPath}. Gunakan nama file baru.`);
     }
 
-    const srcDb = new DatabaseSync(targetDbPath);
+    ensureDir(path.dirname(outPath));
+    const staging = fs.mkdtempSync(path.join(path.dirname(outPath), '.backup-'));
+    const stagedOut = path.join(staging, 'backup.db');
     try {
-        const escaped = outPath.replace(/'/g, "''");
-        srcDb.exec(`VACUUM INTO '${escaped}'`);
+        stageCleanDatabaseSnapshot(resolvedSource, stagedOut, staging);
+        publishFileExclusively(stagedOut, outPath);
+        return outPath;
     } finally {
-        srcDb.close();
+        if (fs.existsSync(staging)) fs.rmSync(staging, { recursive: true, force: true });
     }
-
-    return outPath;
 }
 
 function rollbackDatabase(backupFilePath, targetDbPath = defaultDbPath) {
     const resolvedBackup = path.resolve(backupFilePath);
+    const resolvedTarget = path.resolve(targetDbPath);
     if (!fs.existsSync(resolvedBackup)) {
         throw new Error(`File backup tidak ditemukan: ${resolvedBackup}`);
     }
+    if (isSameOrSidecarPath(resolvedBackup, resolvedTarget)) {
+        throw new Error('File backup tidak boleh merujuk langsung ke file database aktif.');
+    }
 
-    // Verify backup integrity before overwriting target
-    const checkDb = new DatabaseSync(resolvedBackup);
+    ensureDir(path.dirname(resolvedTarget));
+    const staging = fs.mkdtempSync(path.join(path.dirname(resolvedTarget), '.rollback-'));
+    const stagedDb = path.join(staging, 'restore.db');
+    const backupPrevPath = fs.existsSync(resolvedTarget) ? path.join(staging, 'prev.db') : null;
+    const movedSidecars = [];
+    let preserveStaging = false;
+
+    const restoreQuarantined = () => {
+        let allRestored = true;
+        if (backupPrevPath && fs.existsSync(backupPrevPath)) {
+            if (fs.existsSync(resolvedTarget)) {
+                allRestored = false;
+            } else {
+                try {
+                    fs.renameSync(backupPrevPath, resolvedTarget);
+                } catch (e) {
+                    allRestored = false;
+                }
+            }
+        }
+        for (const s of movedSidecars) {
+            if (fs.existsSync(s.moved)) {
+                if (fs.existsSync(s.original)) {
+                    allRestored = false;
+                } else {
+                    try {
+                        fs.renameSync(s.moved, s.original);
+                    } catch (e) {
+                        allRestored = false;
+                    }
+                }
+            }
+        }
+        return allRestored;
+    };
+
     try {
-        const row = checkDb.prepare('PRAGMA integrity_check').get();
-        if (!row || row.integrity_check !== 'ok') {
-            throw new Error(`Integritas file backup gagal: ${JSON.stringify(row)}`);
+        stageCleanDatabaseSnapshot(resolvedBackup, stagedDb, staging);
+
+        // Remove/quarantine sidecars BEFORE replacing the live target so any Windows sharing violation aborts cleanly before mutating target.
+        for (const suffix of ['-wal', '-shm', '-journal']) {
+            const candidate = `${resolvedTarget}${suffix}`;
+            if (fs.existsSync(candidate)) {
+                const movedPath = path.join(staging, `old${suffix}`);
+                fs.renameSync(candidate, movedPath);
+                movedSidecars.push({ original: candidate, moved: movedPath });
+            }
         }
+
+        if (backupPrevPath) {
+            fs.renameSync(resolvedTarget, backupPrevPath);
+        }
+
+        publishFileExclusively(stagedDb, resolvedTarget);
+
+        for (const s of movedSidecars) {
+            if (fs.existsSync(s.moved)) {
+                try { fs.unlinkSync(s.moved); } catch (e) {}
+            }
+        }
+        if (backupPrevPath && fs.existsSync(backupPrevPath)) {
+            try { fs.unlinkSync(backupPrevPath); } catch (e) {}
+        }
+
+        return targetDbPath;
+    } catch (err) {
+        if (!restoreQuarantined()) {
+            preserveStaging = true;
+            err.message = `${err.message} (File cadangan sementara dipertahankan di ${staging})`;
+        }
+        throw err;
     } finally {
-        checkDb.close();
-    }
-
-    ensureDir(path.dirname(targetDbPath));
-    for (const suffix of ['', '-wal', '-shm', '-journal']) {
-        const candidate = `${targetDbPath}${suffix}`;
-        if (fs.existsSync(candidate)) {
-            fs.unlinkSync(candidate);
+        if (!preserveStaging) {
+            if (fs.existsSync(staging)) {
+                try { fs.rmSync(staging, { recursive: true, force: true }); } catch (e) {}
+            }
         }
     }
-
-    fs.copyFileSync(resolvedBackup, targetDbPath);
-    return targetDbPath;
 }
 
 function migrateLegacyDatabase(source = legacyDatabasePath, target = defaultDbPath) {
@@ -87,27 +234,12 @@ function migrateLegacyDatabase(source = legacyDatabasePath, target = defaultDbPa
     const staging = fs.mkdtempSync(path.join(path.dirname(destination), '.migration-'));
     const snapshot = path.join(staging, 'snapshot.db');
     try {
-        const srcDb = new DatabaseSync(source, { readOnly: true });
-        try {
-            srcDb.prepare('VACUUM INTO ?').run(snapshot);
-        } finally {
-            srcDb.close();
-        }
-
-        const checkDb = new DatabaseSync(snapshot, { readOnly: true });
-        try {
-            if (checkDb.prepare('PRAGMA quick_check').get().quick_check !== 'ok') {
-                throw new Error('Salinan database gagal pemeriksaan integritas.');
-            }
-        } finally {
-            checkDb.close();
-        }
+        stageCleanDatabaseSnapshot(path.resolve(source), snapshot, staging);
         // Publish the verified snapshot without replacing a destination created concurrently.
-        fs.linkSync(snapshot, destination);
+        publishFileExclusively(snapshot, destination);
         return destination;
     } finally {
-        if (fs.existsSync(snapshot)) fs.unlinkSync(snapshot);
-        fs.rmdirSync(staging);
+        if (fs.existsSync(staging)) fs.rmSync(staging, { recursive: true, force: true });
     }
 }
 
