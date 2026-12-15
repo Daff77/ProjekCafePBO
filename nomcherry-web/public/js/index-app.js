@@ -3104,6 +3104,40 @@
     }
   }
 
+  function applyThemeWithCircularReveal(themeValue, originEl) {
+    const next = themeValue === 'dark' ? 'dark' : 'light';
+    const current = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
+    if (next === current) return;
+
+    const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reduceMotion || typeof document.startViewTransition !== 'function') {
+      applyTheme(next);
+      return;
+    }
+
+    const anchor = originEl || document.getElementById('theme-toggle');
+    const rect = anchor ? anchor.getBoundingClientRect() : null;
+    const x = rect && rect.width > 0 ? Math.round(rect.left + rect.width / 2) : Math.round(window.innerWidth / 2);
+    const y = rect && rect.height > 0 ? Math.round(rect.top + rect.height / 2) : Math.round(window.innerHeight / 2);
+    const endRadius = Math.ceil(Math.hypot(Math.max(x, window.innerWidth - x), Math.max(y, window.innerHeight - y)));
+
+    const transition = document.startViewTransition(() => {
+      applyTheme(next);
+    });
+    transition.ready.then(() => {
+      document.documentElement.animate(
+        {
+          clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${endRadius}px at ${x}px ${y}px)`]
+        },
+        {
+          duration: 480,
+          easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+          pseudoElement: '::view-transition-new(root)'
+        }
+      );
+    }).catch(() => {});
+  }
+
   function bindEvents() {
     // View Navigation
     document.querySelectorAll('[data-view]').forEach(el => {
@@ -3253,13 +3287,13 @@
     });
 
     // Theme & Local Printer Preferences
-    document.getElementById('theme-toggle')?.addEventListener('click', () => {
+    document.getElementById('theme-toggle')?.addEventListener('click', (e) => {
       const current = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
-      applyTheme(current === 'dark' ? 'light' : 'dark');
+      applyThemeWithCircularReveal(current === 'dark' ? 'light' : 'dark', e.currentTarget);
     });
 
     document.getElementById('pref-theme-select')?.addEventListener('change', (e) => {
-      applyTheme(e.target.value);
+      applyThemeWithCircularReveal(e.target.value, e.currentTarget);
       showToast('Preferensi tema tampilan diperbarui.', 'info');
     });
 
